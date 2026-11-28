@@ -1,4 +1,7 @@
-param([ValidateSet('Standard','Pet')][string]$Edition='Standard')
+param(
+    [ValidateSet('Standard','Pet')][string]$Edition='Standard',
+    [string]$PetInstallerPath
+)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
@@ -6,7 +9,7 @@ $projectRoot = [System.IO.Path]::GetFullPath((Split-Path -Parent $MyInvocation.M
 $releaseRoot = [System.IO.Path]::GetFullPath((Join-Path $projectRoot ('release\'+$Edition)))
 $portableRoot = [System.IO.Path]::GetFullPath((Join-Path $releaseRoot 'portable'))
 $qaRoot = [System.IO.Path]::GetFullPath((Join-Path $projectRoot ('qa\installer\'+$Edition)))
-$version = '3.0.0'
+$version = '3.0.1'
 $compilerCandidates = @(
     'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe',
     'C:\Windows\Microsoft.NET\Framework\v4.0.30319\csc.exe'
@@ -57,6 +60,23 @@ foreach ($relative in $requiredInputs) {
     $candidate = Join-Path $projectRoot $relative
     if (-not (Test-Path -LiteralPath $candidate -PathType Leaf)) {
         throw "Required build input is missing: $candidate"
+    }
+}
+
+$petFiles = @('extras/BailongSetup.exe', 'extras/Bailong-NOTICE.txt', 'extras/Bailong-ASSETS.txt', 'extras/Bailong-PACKAGE.txt')
+$petInstallerHash = '95D7A64F8E7EFF7CD942072F73161A6AC1C6A59C24B60FD721AC93E90956C899'
+if ($Edition -eq 'Pet') {
+    if (-not $PetInstallerPath) { $PetInstallerPath = Join-Path $projectRoot 'extras\BailongSetup.exe' }
+    if (-not (Test-Path -LiteralPath $PetInstallerPath -PathType Leaf)) {
+        throw 'Pet builds require BailongSetup.exe. Extract extras from the Pet portable release, or pass -PetInstallerPath with the original installer path.'
+    }
+    if ((Get-FileHash -LiteralPath $PetInstallerPath -Algorithm SHA256).Hash -ne $petInstallerHash) {
+        throw 'Bailong installer SHA256 differs from the verified bundled version.'
+    }
+    foreach ($notice in @('extras\Bailong-NOTICE.txt', 'extras\Bailong-ASSETS.txt', 'extras\Bailong-PACKAGE.txt')) {
+        if (-not (Test-Path -LiteralPath (Join-Path $projectRoot $notice) -PathType Leaf)) {
+            throw "Required desktop pet attribution is missing: $notice"
+        }
     }
 }
 
@@ -168,13 +188,21 @@ if ($LASTEXITCODE -ne 0) {
 Copy-Item -LiteralPath (Join-Path $projectRoot 'LICENSE') -Destination (Join-Path $portableRoot 'LICENSE')
 Copy-Item -LiteralPath (Join-Path $projectRoot 'README.md') -Destination (Join-Path $portableRoot 'README.md')
 Copy-Item -LiteralPath (Join-Path $projectRoot 'assets\app.ico') -Destination (Join-Path $portableRoot 'assets\app.ico')
-
+if ($Edition -eq 'Pet') {
+    $extrasDirectory = Join-Path $portableRoot 'extras'
+    New-Item -ItemType Directory -Path $extrasDirectory -Force | Out-Null
+    Copy-Item -LiteralPath $PetInstallerPath -Destination (Join-Path $extrasDirectory 'BailongSetup.exe')
+    foreach ($notice in @('Bailong-NOTICE.txt', 'Bailong-ASSETS.txt', 'Bailong-PACKAGE.txt')) {
+        Copy-Item -LiteralPath (Join-Path $projectRoot ('extras\' + $notice)) -Destination (Join-Path $extrasDirectory $notice)
+    }
+}
 
 $portableFiles = Get-ChildItem -LiteralPath $portableRoot -File -Recurse
 $relativePortableFiles = @($portableFiles | ForEach-Object {
     $_.FullName.Substring($portableRoot.Length + 1).Replace('\', '/')
 } | Sort-Object)
 $expectedPortableFiles = @('assets/app.ico', 'CodexAccountDock.exe', 'LICENSE', 'README.md')
+if ($Edition -eq 'Pet') { $expectedPortableFiles += $petFiles }
 $expectedPortableFiles = $expectedPortableFiles | Sort-Object
 if (Compare-Object -ReferenceObject $expectedPortableFiles -DifferenceObject $relativePortableFiles) {
     throw "Portable payload allowlist validation failed: $($relativePortableFiles -join ', ')"
@@ -213,6 +241,7 @@ $setupArguments = @(
     '/reference:System.IO.Compression.FileSystem.dll',
     (Join-Path $projectRoot 'Installer.cs')
 )
+if ($Edition -eq 'Pet') { $setupArguments += '/define:BUNDLED_DESKTOP_PET' }
 & $compiler $setupArguments
 if ($LASTEXITCODE -ne 0) {
     throw "Setup build failed with exit code $LASTEXITCODE"
@@ -270,6 +299,16 @@ if ((Get-Content -LiteralPath (Join-Path $dataFixtureDirectory 'qa-fixture.txt')
 $upgradedProgramHash = (Get-FileHash -LiteralPath (Join-Path $testInstall 'CodexAccountDock.exe') -Algorithm SHA256).Hash
 if ($upgradedProgramHash -ne $portableProgramHash) {
     throw 'Upgraded program hash does not match the portable program hash.'
+}
+
+if ($Edition -eq 'Pet') {
+    foreach ($baseDirectory in @($portableRoot, $testInstall)) {
+        $installedPetHash = (Get-FileHash -LiteralPath (Join-Path $baseDirectory 'extras\BailongSetup.exe') -Algorithm SHA256).Hash
+        if ($installedPetHash -ne $petInstallerHash) {
+            throw "Bundled desktop pet installer is missing or changed: $baseDirectory"
+        }
+    }
+    Write-Host 'Bundled pet QA passed: original installer and attribution included, installed and upgraded SHA256 verified.'
 }
 
 $manifestPath = Join-Path $releaseRoot 'SHA256SUMS.txt'

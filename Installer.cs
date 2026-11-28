@@ -14,15 +14,15 @@ using Microsoft.Win32;
 [assembly: AssemblyProduct("Codex Account Dock")]
 [assembly: AssemblyCompany("Codex Account Dock contributors")]
 [assembly: AssemblyCopyright("MIT License")]
-[assembly: AssemblyVersion("3.0.0.0")]
-[assembly: AssemblyFileVersion("3.0.0.0")]
-[assembly: AssemblyInformationalVersion("3.0.0")]
+[assembly: AssemblyVersion("3.0.1.0")]
+[assembly: AssemblyFileVersion("3.0.1.0")]
+[assembly: AssemblyInformationalVersion("3.0.1")]
 
 namespace CodexAccountDock.Setup
 {
     internal static class Program
     {
-        internal const string ProductVersion = "3.0.0";
+        internal const string ProductVersion = "3.0.1";
         internal const string ProductExeName = "CodexAccountDock.exe";
         private const string PayloadResourceName = "CodexAccountDock.Payload.zip";
 
@@ -32,6 +32,12 @@ namespace CodexAccountDock.Setup
             "LICENSE",
             "README.md",
             "assets/app.ico",
+#if BUNDLED_DESKTOP_PET
+            "extras/BailongSetup.exe",
+            "extras/Bailong-NOTICE.txt",
+            "extras/Bailong-ASSETS.txt",
+            "extras/Bailong-PACKAGE.txt",
+#endif
         };
 
         [STAThread]
@@ -321,6 +327,9 @@ namespace CodexAccountDock.Setup
                 "CodexAccountDock.exe", "LICENSE", "README.md", "assets", "data", "backups", "source",
                 "Microsoft.Web.WebView2.Core.dll", "Microsoft.Web.WebView2.WinForms.dll", "runtimes", "licenses"
             };
+#if BUNDLED_DESKTOP_PET
+            knownTopLevel.Add("extras");
+#endif
             return Directory.EnumerateFileSystemEntries(targetDirectory)
                 .Select(Path.GetFileName)
                 .Any(delegate(string name) { return !knownTopLevel.Contains(name); });

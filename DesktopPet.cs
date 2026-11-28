@@ -1,4 +1,4 @@
-﻿#if !NO_DESKTOP_PET
+#if !NO_DESKTOP_PET
 using System;
 using System.Diagnostics;
 using System.IO;
@@ -140,7 +140,8 @@ namespace CodexAccountDock
                 string target=Path.Combine(PortablePaths.Root,"桌宠");Process installing=null;bool completed=false;
                 var title=new Label {Text="Codex 桌宠",Left=26,Top=22,Width=500,Height=28,Font=Palette.Font(13,true)};
                 var path=new Label {Text=target,Left=44,Top=121,Width=350,Height=36,AutoEllipsis=true,TextAlign=System.Drawing.ContentAlignment.MiddleLeft,Font=Palette.Font(10,false),BackColor=System.Drawing.Color.Transparent,ForeColor=Palette.Ink};
-                var status=new Label {Text="已内置白龙桌宠 1.0.0，无需打开网页下载。",Left=36,Top=174,Width=480,Height=25};
+                bool bundled=File.Exists(Path.Combine(PortablePaths.Root,"extras","BailongSetup.exe"));
+                var status=new Label {Text=bundled?"内置白龙桌宠 1.9.0 轻量安装器，人物动画按需下载。":"未找到内置安装器，请完整解压 Pet 版或选择作者安装器。",Left=36,Top=174,Width=480,Height=25};
                 var pathCaption=new Label {Text="安装位置",Left=36,Top=87,Width=460,Height=24,Font=Palette.Font(11,true)};
                 var optionsCaption=new Label {Text="安装与下载",Left=28,Top=226,Width=460,Height=25,Font=Palette.Font(11,true)};
                 var download=GuideButton("作者下载 ↗",28,264,150,40);
@@ -176,7 +177,7 @@ namespace CodexAccountDock
                         try
                         {
                             Directory.CreateDirectory(target);string probe=Path.Combine(target,".write-"+Guid.NewGuid().ToString("N"));File.WriteAllText(probe,"");File.Delete(probe);
-                            if(Path.GetFileName(installer)=="BailongSetup.exe"){using(var stream=File.OpenRead(installer))using(var sha=System.Security.Cryptography.SHA256.Create()){if(BitConverter.ToString(sha.ComputeHash(stream)).Replace("-","")!="78677B578DAD02C89C30704BDE6852CBED0503BAD84455954DA339F103F778BF")throw new InvalidDataException("内置安装包校验失败，请重新安装账号助手。");}}
+                            if(Path.GetFileName(installer)=="BailongSetup.exe"){using(var stream=File.OpenRead(installer))using(var sha=System.Security.Cryptography.SHA256.Create()){if(BitConverter.ToString(sha.ComputeHash(stream)).Replace("-","")!="95D7A64F8E7EFF7CD942072F73161A6AC1C6A59C24B60FD721AC93E90956C899")throw new InvalidDataException("内置安装包校验失败，请重新安装账号助手。");}}
                             var info=InstallerInfo(installer,target);Directory.CreateDirectory(info.EnvironmentVariables["LOCALAPPDATA"]);Directory.CreateDirectory(info.EnvironmentVariables["TEMP"]);
                             installing=Process.Start(info);Directory.CreateDirectory(PortablePaths.Data);File.WriteAllText(Path.Combine(PortablePaths.Data,"desktop-pet-location.txt"),target);install.Enabled=false;browse.Enabled=false;status.Text="安装程序已打开。请完成安装；完成后将自动检测并关联。";
                         }

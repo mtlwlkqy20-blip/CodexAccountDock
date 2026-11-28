@@ -1,6 +1,6 @@
 # CodexAccountDock 使用指南
 
-[返回项目首页](../README.md) · [下载 V3](https://github.com/mtlwlkqy20-blip/CodexAccountDock/releases/tag/v3.0.0)
+[返回项目首页](../README.md) · [下载 V3](https://github.com/mtlwlkqy20-blip/CodexAccountDock/releases/tag/v3.0.1)
 
 本指南对应 V3 公开版本。配图中的账号与内容均为示例，查询结果以实际账号及服务返回为准。
 
@@ -198,7 +198,7 @@
 
 ## 桌宠与桌面快捷操作
 
-Standard 和 Pet 包含相同的主要账号与工具功能。Pet 版额外提供 **Codex 桌宠** 入口，桌宠依赖另行安装的白龙桌宠程序。
+Standard 和 Pet 包含相同的主要账号与工具功能。Pet 版额外内置白龙桌宠 1.9.0 轻量安装器，以及对应来源和素材说明。安装包会释放这些文件，便携版需要完整解压。点击 **Codex 桌宠 → 安装内置桌宠**，核对安装位置后按原版安装器完成安装，账号助手随后自动检测与关联。需要人物动画时，在桌宠设置的素材页选择轻量或高清动画并下载。
 
 | 操作 | 使用方式 |
 | --- | --- |
@@ -215,7 +215,7 @@ Standard 和 Pet 包含相同的主要账号与工具功能。Pet 版额外提�
 
 ## 安装与升级
 
-当前发行页上的两个 Setup 安装器已触发 Windows Defender 拦截，检测原因与安全性仍待确认，相关状态已写入发行说明。
+历史 v3.0.0 的两个 Setup 安装器曾触发 Windows Defender 拦截，检测原因尚未确认。新版本的检查记录见对应发行说明。
 
 便携版使用流程为下载对应 `portable.zip`，完整解压到可写目录，打开 `CodexAccountDock.exe`，再添加自己的账号。
 

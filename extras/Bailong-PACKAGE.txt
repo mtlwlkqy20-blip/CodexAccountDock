@@ -1,0 +1,16 @@
+白龙桌宠轻量安装器 v1.9.0
+
+来源发行页
+https://github.com/Wunsch2048/codex-bailong-desktop-pet/releases/tag/v1.9.0
+
+原始压缩包
+bailong-desktop-pet-1.9.0-windows-x64.zip
+文件长度 74342717 字节
+SHA256 581A668F4E5CEC4646F080F31DF46EB6572BE6755A5E22F59CC6FD367B4F8C76
+
+其中的“白龙桌宠-1.9.0-一键部署.exe”保持内容原样，命名为 BailongSetup.exe 随本软件 Pet 版本分发。
+安装器长度 74579456 字节
+SHA256 95D7A64F8E7EFF7CD942072F73161A6AC1C6A59C24B60FD721AC93E90956C899
+
+程序与运行环境包含在安装器中，人物动画首次在桌宠设置的素材页按需下载。
+来源、角色素材和第三方组件许可请查看随附的 Bailong-NOTICE.txt、Bailong-ASSETS.txt 及桌宠自身的许可文件。
