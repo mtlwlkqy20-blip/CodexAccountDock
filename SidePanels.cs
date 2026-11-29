@@ -76,7 +76,7 @@ namespace CodexAccountDock
             try
             {
                 Rectangle target = DockBounds(owner.Bounds, Screen.FromControl(owner).WorkingArea);
-                if(active.Text=="错峰计划" && target.Width<500)
+                if((active.Text=="错峰计划" || active.Text=="软件设置") && target.Width<500)
                 {
                     Rectangle area=Screen.FromControl(owner).WorkingArea;
                     target.Width=Math.Min(500,area.Width);

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -14,15 +14,15 @@ using Microsoft.Win32;
 [assembly: AssemblyProduct("Codex Account Dock")]
 [assembly: AssemblyCompany("Codex Account Dock contributors")]
 [assembly: AssemblyCopyright("MIT License")]
-[assembly: AssemblyVersion("3.0.1.0")]
-[assembly: AssemblyFileVersion("3.0.1.0")]
-[assembly: AssemblyInformationalVersion("3.0.1")]
+[assembly: AssemblyVersion("3.0.2.0")]
+[assembly: AssemblyFileVersion("3.0.2.0")]
+[assembly: AssemblyInformationalVersion("3.0.2")]
 
 namespace CodexAccountDock.Setup
 {
     internal static class Program
     {
-        internal const string ProductVersion = "3.0.1";
+        internal const string ProductVersion = "3.0.2";
         internal const string ProductExeName = "CodexAccountDock.exe";
         private const string PayloadResourceName = "CodexAccountDock.Payload.zip";
 
@@ -98,7 +98,14 @@ namespace CodexAccountDock.Setup
 
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
-                Application.Run(new InstallerForm());
+                string updateTarget=null;
+                int targetIndex=IndexOfArgument(args,"--update-target");
+                if(targetIndex>=0) {
+                    if(targetIndex+1>=args.Length || !Path.IsPathRooted(args[targetIndex+1]))throw new InvalidDataException("更新安装目录无效");
+                    updateTarget=Path.GetFullPath(args[targetIndex+1]);
+                    if(!File.Exists(Path.Combine(updateTarget,ProductExeName)))throw new InvalidDataException("所选更新目录没有账号助手");
+                }
+                Application.Run(new InstallerForm(updateTarget));
                 return InstallerForm.ProcessExitCode;
             }
             catch (Exception ex)
@@ -471,7 +478,7 @@ namespace CodexAccountDock.Setup
             Location = new Point(area.Left+(area.Width-Width)/2,area.Top+(area.Height-Height)/2);
         }
 
-        internal InstallerForm()
+        internal InstallerForm(string updateTarget=null)
         {
             AutoScaleDimensions = new SizeF(96F,96F);
             AutoScaleMode = AutoScaleMode.Dpi;
@@ -506,7 +513,7 @@ namespace CodexAccountDock.Setup
             Controls.Add(pathLabel);
 
             pathBox = new TextBox();
-            pathBox.Text = Program.GetDefaultInstallDirectory();
+            pathBox.Text = updateTarget ?? Program.GetDefaultInstallDirectory();
             pathBox.SetBounds(31, 140, 440, 29);
             pathBox.TextChanged += delegate { UpdateDiskLabel(); };
             Controls.Add(pathBox);

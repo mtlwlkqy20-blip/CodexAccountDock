@@ -9,7 +9,7 @@ $projectRoot = [System.IO.Path]::GetFullPath((Split-Path -Parent $MyInvocation.M
 $releaseRoot = [System.IO.Path]::GetFullPath((Join-Path $projectRoot ('release\'+$Edition)))
 $portableRoot = [System.IO.Path]::GetFullPath((Join-Path $releaseRoot 'portable'))
 $qaRoot = [System.IO.Path]::GetFullPath((Join-Path $projectRoot ('qa\installer\'+$Edition)))
-$version = '3.0.1'
+$version = '3.0.2'
 $compilerCandidates = @(
     'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe',
     'C:\Windows\Microsoft.NET\Framework\v4.0.30319\csc.exe'
@@ -52,6 +52,7 @@ $requiredInputs = @(
     'ThemeSelection.cs',
     'assets\background.jpg',
     'Installer.cs',
+    'AppUpdates.cs',
     'LICENSE',
     'README.md',
     'assets\app.ico'
@@ -173,6 +174,7 @@ $mainArguments += "$projectRoot\AiShop.cs"
 $mainArguments += "$projectRoot\CliSetup.cs"
 $mainArguments += "$projectRoot\PublicFeedTransport.cs"
 $mainArguments += "$projectRoot\NativeFeedHttp.cs"
+$mainArguments += "$projectRoot\AppUpdates.cs"
 $mainArguments += @("$projectRoot\DynamicBackground.cs", "$projectRoot\MediaVideoDecoder.cs")
 $mainArguments += "$projectRoot\BackgroundDiagnostics.cs"
 $mainArguments += @("$projectRoot\AccountOnlineTools.cs", "$projectRoot\AccountToolsCanvas.cs", "$projectRoot\AccountToolsView.cs", "$projectRoot\ModelEvidence.cs", "$projectRoot\AccountToolsDiagnostics.cs")

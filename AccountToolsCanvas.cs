@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -112,7 +112,7 @@ namespace CodexAccountDock
             Text(g,"账号工具",70,new RectangleF(57,72,560,86),title,true,false);
             Text(g,owner.Account.Email,32,new RectangleF(65,156,890,48),title,true,false);
             Button(g,new RectangleF(624,30,174,54),"返回总览","back",28);
-            Button(g,new RectangleF(810,30,82,54),"外观","appearance",27);
+            Button(g,new RectangleF(810,30,82,54),"设置","appearance",27);
             Button(g,new RectangleF(904,30,68,54),"×","close",42);
             FlatGlass(g,new RectangleF(60,220,904,80),25,Color.FromArgb(150,ThemeVisual.Current.PanelBottom));
             for (int i=0; i<captions.Length; i++) {

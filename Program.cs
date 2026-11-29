@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -19,8 +19,8 @@ using System.Web.Script.Serialization;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
-[assembly: System.Reflection.AssemblyVersion("3.0.1.0")]
-[assembly: System.Reflection.AssemblyFileVersion("3.0.1.0")]
+[assembly: System.Reflection.AssemblyVersion("3.0.2.0")]
+[assembly: System.Reflection.AssemblyFileVersion("3.0.2.0")]
 
 namespace CodexAccountDock
 {
@@ -30,6 +30,8 @@ namespace CodexAccountDock
         private static void Main(string[] args)
         {
             DpiSupport.Initialize();
+            if(args.Contains("--update-test")){Environment.ExitCode=AppUpdates.SelfTest();return;}
+            if(args.Contains("--update-download-test")){Environment.ExitCode=AppUpdates.LiveTest();return;}
             if(args.Length==2 && args[0]=="--repair-local-projects"){
                 try { var plan=DockContext.CreateCodexRestartPlan();System.Threading.Thread.Sleep(8000);DockContext.StopCodexAsync().GetAwaiter().GetResult();
                 LocalProjectContinuity.Preserve(AuthCodec.Parse(File.ReadAllBytes(PortablePaths.LiveAuth)));
@@ -49,6 +51,7 @@ namespace CodexAccountDock
             if(args.Length==2 && args[0]=="--background-test"){Environment.ExitCode=BackgroundDiagnostics.Run(args[1]);return;}
             string previewTheme=args.FirstOrDefault(delegate(string arg) { return arg.StartsWith("--preview-theme="); });
             if(previewTheme!=null) ThemeSelection.Select(previewTheme.Substring("--preview-theme=".Length),false);
+            if(args.Contains("--update-preview")){AppUpdates.RenderPreview();return;}
 #if !NO_DESKTOP_PET
             if(args.Contains("--desktop-pet-guide-test")){Application.EnableVisualStyles();DesktopPet.Guide(null,true);Console.WriteLine("PET_GUIDE_UI_OK no_install no_account_access");return;}
 #endif
@@ -976,12 +979,15 @@ namespace CodexAccountDock
             ToolStripMenuItem startup = new ToolStripMenuItem("开机自启");
             startup.Checked = store.Settings.StartWithWindows;
             startup.CheckOnClick = true;
-            startup.CheckedChanged += delegate { SetStartup(startup.Checked); };
+            startup.Click += delegate { SetStartup(startup.Checked);startup.Checked=store.Settings.StartWithWindows; };
+            menu.Opening+=delegate {startup.Checked=store.Settings.StartWithWindows;};
             menu.Items.Add(startup);
             menu.Items.Add("打开本地数据目录", null, delegate { Process.Start("explorer.exe", PortablePaths.Data); });
+            menu.Items.Add("软件设置…",null,delegate {if(!popup.Visible)TogglePopup(Cursor.Position);AppUpdates.Show(popup);});
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("退出", null, delegate { Exit(); });
             tray.ContextMenuStrip = menu;
+            if(!store.IsPreview)AppUpdates.CheckAutomatically(tray);
             if(!store.IsPreview){creditTimer=new System.Windows.Forms.Timer {Interval=30000};creditTimer.Tick+=delegate {CheckCreditReminders();};creditTimer.Start();}
 
             if(store.IsPreview && Environment.GetCommandLineArgs().Contains("--third-account-preview")) store.Settings.Accounts=store.Settings.Accounts.Take(3).ToList();
@@ -1260,12 +1266,23 @@ namespace CodexAccountDock
             bool saved=false;
             try
             {
-            foreach (AccountMeta meta in snapshot)
-            {
-                await RefreshAccountAsync(meta,delegate { return QuotaClient.FetchAsync(store.LoadRaw(meta)); },popup.SetQuotaRefreshState);
-                if(store.Settings.AccountUsageConsent)await RefreshAccountTokensAsync(meta);
-                if(store.Settings.SubscriptionReadConsent) { try { await AccountOnlineClient.RefreshSubscription(store,meta,CancellationToken.None); } catch { } }
-            }
+            using(var quotaGate=new SemaphoreSlim(3))
+                await Task.WhenAll(snapshot.Select(async delegate(AccountMeta meta) {
+                    await quotaGate.WaitAsync();
+                    try { await RefreshAccountAsync(meta,delegate { return QuotaClient.FetchAsync(store.LoadRaw(meta)); },popup.SetQuotaRefreshState); }
+                    finally { quotaGate.Release(); }
+                }));
+            popup.Rebuild();
+            using(var detailsGate=new SemaphoreSlim(2))
+                await Task.WhenAll(snapshot.Select(async delegate(AccountMeta meta) {
+                    await detailsGate.WaitAsync();
+                    try {
+                        var details=new List<Task>();
+                        if(store.Settings.AccountUsageConsent)details.Add(RefreshAccountTokensAsync(meta));
+                        if(store.Settings.SubscriptionReadConsent)details.Add(RefreshSubscriptionQuietlyAsync(meta));
+                        await Task.WhenAll(details);
+                    } finally { detailsGate.Release(); }
+                }));
             store.Save();
             saved=true;
             if (userInitiated && store.Settings.Accounts.Count == 0) MessageBox.Show("请先登记账号。", "Codex 账号", MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -1388,6 +1405,9 @@ namespace CodexAccountDock
             catch(Exception){meta.AccountTokenError="账号累计Token暂未读取成功，保留上次记录";}
             finally{if(raw!=null)Array.Clear(raw,0,raw.Length);}
         }
+
+        private async Task RefreshSubscriptionQuietlyAsync(AccountMeta meta)
+        {try {await AccountOnlineClient.RefreshSubscription(store,meta,CancellationToken.None);}catch { }}
 
         private bool EnsureNetworkConsent()
         {
@@ -1767,11 +1787,12 @@ namespace CodexAccountDock
             while (true);
         }
 
-        private void SetStartup(bool enabled)
+        internal bool StartWithWindows { get { return store.Settings.StartWithWindows; } }
+        internal void SetStartup(bool enabled)
         {
             try
             {
-                using (RegistryKey key = Registry.CurrentUser.OpenSubKey("Software\\Microsoft\\Windows\\CurrentVersion\\Run", true))
+                using (RegistryKey key = Registry.CurrentUser.CreateSubKey("Software\\Microsoft\\Windows\\CurrentVersion\\Run"))
                 {
                     if (enabled) key.SetValue("CodexAccountDock", "\"" + Application.ExecutablePath + "\" --tray");
                     else key.DeleteValue("CodexAccountDock", false);

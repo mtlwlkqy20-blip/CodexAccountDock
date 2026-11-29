@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -228,8 +228,8 @@ namespace CodexAccountDock
             }
             else if(command=="appearance")
             {
-                Center(g,"外观",24,new RectangleF(r.X+6,r.Y,r.Width-34,r.Height),true);
-                using(Pen chevron=new Pen(white,2.2f)){chevron.StartCap=chevron.EndCap=LineCap.Round;g.DrawLines(chevron,new[]{new PointF(r.Right-28,r.Y+21),new PointF(r.Right-22,r.Y+27),new PointF(r.Right-16,r.Y+21)});}
+                Center(g,"软件设置",22,r,true);
+
             }
             else Center(g,label,25,r,true);
         }
@@ -299,7 +299,7 @@ namespace CodexAccountDock
             MGlass(g,r,true);if(icon!=null){float textWidth=label.Length>6?133:label.Length>4?90:84;
                 float start=r.X+(r.Width-textWidth-36)/2;
                 MIcon(g,icon,new RectangleF(start,r.Y+(r.Height-24)/2,24,24),white);
-                MText(g,label,21,new RectangleF(start+36,r.Y,textWidth+3,r.Height),white);}else if(command=="appearance"){MText(g,"外观",20,new RectangleF(r.X+4,r.Y,r.Width-32,r.Height),white,true,StringAlignment.Center);using(var pen=new Pen(white,1.6f))g.DrawLines(pen,new[]{new PointF(r.Right-19,r.Y+14),new PointF(r.Right-15,r.Y+18),new PointF(r.Right-11,r.Y+14)});}else MText(g,label,20,r,Color.FromArgb(enabled?255:140,white),true,StringAlignment.Center);
+                MText(g,label,21,new RectangleF(start+36,r.Y,textWidth+3,r.Height),white);}else if(command=="appearance"){MText(g,"软件设置",18,r,white,true,StringAlignment.Center);}else MText(g,label,20,r,Color.FromArgb(enabled?255:140,white),true,StringAlignment.Center);
             if(enabled)HitBox(r,command,account);
         }
         private void MIcon(Graphics g,string icon,RectangleF r,Color color){
@@ -336,7 +336,7 @@ namespace CodexAccountDock
         private void PaintCanvas(Graphics g){
             ClampPage();EnsureBackground(g);hits.Clear();resetTips.Clear();g.SmoothingMode=SmoothingMode.AntiAlias;g.TextRenderingHint=TextRenderingHint.AntiAliasGridFit;g.InterpolationMode=InterpolationMode.HighQualityBicubic;
             g.DrawImage(background,new Rectangle(0,0,1024,ArtHeight));
-            
+
             var state=g.Save();g.ScaleTransform(ReferenceFactor,ReferenceFactor);measuredPaint=true;
             try{
                 if(ThemeVisual.IsReferenceCustom){g.DrawImage(Mark,new RectangleF(0,0,264,116));}else{
@@ -349,7 +349,7 @@ namespace CodexAccountDock
                 using(var titleFont=new Font("思源宋体 CN Heavy",46,FontStyle.Regular,GraphicsUnit.Pixel))using(var ink=new SolidBrush(Ink))using(var shadow=new SolidBrush(Color.FromArgb(180,ThemeVisual.Current.PanelBottom))){g.DrawString(heading,titleFont,shadow,new PointF(50,37),StringFormat.GenericTypographic);g.DrawString(heading,titleFont,ink,new PointF(49,36),StringFormat.GenericTypographic);}
                 MText(g,subtitle,21,new RectangleF(55,106,340,30),Color.FromArgb(180,ThemeVisual.Current.PanelBottom));MText(g,subtitle,21,new RectangleF(54,105,340,30),Ink);
                 }
-                MButton(g,new RectangleF(442,16,81,32),"外观⌄","appearance");MButton(g,new RectangleF(534,16,57,32),"置顶","pin");
+                MButton(g,new RectangleF(414,16,109,32),"软件设置","appearance");MButton(g,new RectangleF(534,16,57,32),"置顶","pin");
                 foreach(var pair in new[]{Tuple.Create(604f,"minimize"),Tuple.Create(660f,"close")}){
                     var r=new RectangleF(pair.Item1,16,43,32);MGlass(g,RectangleF.Inflate(r,-3,-2),true);using(var p=new Pen(white,1.6f)){p.StartCap=p.EndCap=LineCap.Round;float cx=r.X+21,cy=r.Y+16;if(pair.Item2=="minimize")g.DrawLine(p,cx-6,cy,cx+6,cy);else{g.DrawLine(p,cx-5,cy-5,cx+5,cy+5);g.DrawLine(p,cx+5,cy-5,cx-5,cy+5);}}HitBox(r,pair.Item2,null);
                 }
@@ -421,7 +421,7 @@ namespace CodexAccountDock
                 var bar=new RectangleF(x+209,center-10,w-326,20);
                 MeasuredBar(g,bar,meter.Item2);
                 MText(g,Palette.Percent(meter.Item2),25,new RectangleF(x+w-105,center-18,69,36),white,true,StringAlignment.Far);
-                string countdown=meter.Item3<=0?"恢复时间待查询":meter.Item3<=DateTimeOffset.UtcNow.ToUnixTimeSeconds()?"已到恢复时间 · 待刷新":Palette.CompactCountdown(meter.Item3)+"后恢复";
+                string countdown=AppUpdates.RecoveryText(meter.Item3,a.LastQuotaAt);
                 MText(g,owner.ReferenceDetailed?countdown:ResetClock(meter.Item3),18,new RectangleF(left+19,center,180,28),white);
                 resetTips.Add(Tuple.Create(new RectangleF(left*ReferenceFactor,top*ReferenceFactor,(w-44)*ReferenceFactor,pitch*ReferenceFactor),meter.Item1+"："+(owner.ReferenceDetailed?Palette.Countdown(meter.Item3):ResetClock(meter.Item3))));
                 MLine(g,left,top+pitch,x+w-22,top+pitch);

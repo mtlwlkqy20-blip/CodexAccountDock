@@ -16,6 +16,7 @@ $compileArguments += "$root\AiShop.cs"
 $compileArguments += "$root\CliSetup.cs"
 $compileArguments += "$root\PublicFeedTransport.cs"
 $compileArguments += "$root\NativeFeedHttp.cs"
+$compileArguments += "$root\AppUpdates.cs"
 $compileArguments += @("$root\DynamicBackground.cs", "$root\MediaVideoDecoder.cs")
 $compileArguments += "$root\BackgroundDiagnostics.cs"
 $compileArguments += "$root\AppTypography.cs"

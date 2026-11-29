@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -342,8 +342,8 @@ namespace CodexAccountDock
             pin.Anchor = AnchorStyles.Right | AnchorStyles.Top;
             pin.Click += delegate { TopMost = !TopMost; pin.ForeColor = TopMost ? Palette.Accents[0] : Palette.Muted; pin.Invalidate(); };
             header.Controls.Add(pin);
-            HeaderButton glass = new HeaderButton("外观⌄");
-            glass.SetBounds(362, 26, 58, 32);
+            HeaderButton glass = new HeaderButton("软件设置");
+            glass.SetBounds(324, 26, 96, 32);
             glass.Anchor = AnchorStyles.Right | AnchorStyles.Top;
             ContextMenuStrip appearance = new RoundedAppearanceMenu();
             appearance.Renderer=new BorderlessMenuRenderer();
@@ -375,7 +375,13 @@ namespace CodexAccountDock
                     Invalidate(true);
                 });
             });
-            glass.Click += delegate { RoundedAppearanceMenu.ShowInside(appearance,this,glass.PointToScreen(new Point(0,glass.Height))); };
+            glass.Click += delegate { AppUpdates.Show(this); };
+            appearance.Items.Add(new ToolStripSeparator());
+            var startupItem=new ToolStripMenuItem("开机自动启动") {CheckOnClick=true};
+            appearance.Opening+=delegate {startupItem.Checked=context!=null && context.StartWithWindows;};
+            startupItem.Click+=delegate {if(context!=null){context.SetStartup(startupItem.Checked);startupItem.Checked=context.StartWithWindows;}};
+            appearance.Items.Add(startupItem);
+            appearance.Items.Add("软件更新与设置…",null,delegate {AppUpdates.Show(this);});
             Disposed += delegate { appearance.Dispose(); };
             header.Controls.Add(glass);
             HeaderButton minimize = new HeaderButton("−");
@@ -567,6 +573,17 @@ namespace CodexAccountDock
                 Rebuild(); Invalidate(true);
             }
             catch(Exception ex) { MessageBox.Show(this,"主题未能保存："+ex.Message,"主题"); }
+        }
+
+        internal DockContext SettingsContext {get{return context;}}
+        internal void OpenAppearanceSetting(string command)
+        {
+            if(command=="theme"){string id=ThemeSelection.Choose(this);if(id!=null)ApplyTheme(id);}
+            else if(command=="background")ChangeBackground(false);
+            else if(command=="default")ChangeBackground(true);
+            else if(command=="glass")AppearanceOptions.Show(this,delegate {Palette.UpdateControls(this);SidePanels.RefreshAppearance();Invalidate(true);});
+            else if(command=="motion"){ThemeSelection.Motion=!ThemeSelection.Motion;Invalidate(true);}
+            else if(command=="video")DynamicBackground.TogglePause();
         }
 
         protected override void OnHandleCreated(EventArgs e)
@@ -793,7 +810,7 @@ namespace CodexAccountDock
         private void OpenTools(AccountMeta account)
         {
             if (toolsView != null) CloseTools();
-            toolsView = new AccountToolsView(store, account, delegate { if (!IsDisposed) Rebuild(); }, CloseTools, delegate { RoundedAppearanceMenu.ShowInside(referenceAppearance,this,Cursor.Position); },context==null?null:new Action<AccountMeta>(context.SwitchAccount)) { Dock = DockStyle.Fill };
+            toolsView = new AccountToolsView(store, account, delegate { if (!IsDisposed) Rebuild(); }, CloseTools, delegate { AppUpdates.Show(this); },context==null?null:new Action<AccountMeta>(context.SwitchAccount)) { Dock = DockStyle.Fill };
             referenceSurface.Visible = false;
             ClientSize=DpiSupport.FitWindow(Screen.FromControl(this).WorkingArea,DpiSupport.DpiForPoint(Location));
             Controls.Add(toolsView); toolsView.BringToFront();
@@ -1468,7 +1485,7 @@ namespace CodexAccountDock
         {
             switch(command)
             {
-                case "appearance":RoundedAppearanceMenu.ShowInside(referenceAppearance,this,Cursor.Position);break;
+                case "appearance":AppUpdates.Show(this);break;
                 case "tokens":
                     AccountMeta tokenAccount=store.Settings.Accounts.FirstOrDefault(a=>a.Id==selected);
                     MessageBox.Show(this,tokenAccount==null?"请先选择账号。":tokenAccount.Email+"\n\n账号累计 Token："+(tokenAccount.AccountLifetimeTokens<0?"尚未获取":tokenAccount.AccountLifetimeTokens.ToString("N0"))+"\n更新时间："+(string.IsNullOrEmpty(tokenAccount.AccountTokenUpdatedAt)?"尚未查询":tokenAccount.AccountTokenUpdatedAt)+"\n"+tokenAccount.AccountTokenError+"\n\n点击主界面“刷新额度”同步该账号的云端累计值；不是本机日志总和。","账号 Token 记录",MessageBoxButtons.OK,MessageBoxIcon.Information);break;
