@@ -9,7 +9,7 @@ $projectRoot = [System.IO.Path]::GetFullPath((Split-Path -Parent $MyInvocation.M
 $releaseRoot = [System.IO.Path]::GetFullPath((Join-Path $projectRoot ('release\'+$Edition)))
 $portableRoot = [System.IO.Path]::GetFullPath((Join-Path $releaseRoot 'portable'))
 $qaRoot = [System.IO.Path]::GetFullPath((Join-Path $projectRoot ('qa\installer\'+$Edition)))
-$version = '3.0.2'
+$version = '3.0.3'
 $compilerCandidates = @(
     'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe',
     'C:\Windows\Microsoft.NET\Framework\v4.0.30319\csc.exe'

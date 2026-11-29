@@ -101,6 +101,7 @@ namespace CodexAccountDock
         private bool active;
         private bool emphasized;
         internal bool UsePanelBackground {get;set;}
+        internal string ChineseFontFamily {get;set;}
         private int radius = 16;
         private bool hover;
         private bool pressed;
@@ -198,7 +199,8 @@ namespace CodexAccountDock
             Color textColor = Enabled ? Color.White : Color.FromArgb(150, 225, 230, 232);
             int inset=Width<65?3:8;
             Rectangle textBox = new Rectangle(box.X + inset, box.Y, Math.Max(1, box.Width - inset*2), box.Height);
-            PlanVisualPainting.DrawText(g,Text,Font,textBox,textColor,StringAlignment.Center,false);
+            if(string.IsNullOrEmpty(ChineseFontFamily))PlanVisualPainting.DrawText(g,Text,Font,textBox,textColor,StringAlignment.Center,false);
+            else AppTypography.Draw(g,Text,Font.SizeInPoints*g.DpiY/72f,Font.Style,textBox,textColor,StringAlignment.Center,false,ChineseFontFamily);
         }
 
         protected override void Dispose(bool disposing)

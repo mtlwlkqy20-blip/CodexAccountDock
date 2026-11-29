@@ -13,6 +13,20 @@ namespace CodexAccountDock
     // Shared glass tint and continuous window highlight for the overview and tools.
     internal static class ReferenceGlass
     {
+        internal static void DrawOverview(Graphics g,RectangleF r,bool button=false,bool outer=false)
+        {
+            Color top=ThemeVisual.IsReferenceCustom?Color.FromArgb(116,106,154):ThemeVisual.Current.PanelTop;
+            Color bottom=ThemeVisual.IsReferenceCustom?Color.FromArgb(82,78,118):ThemeVisual.Current.PanelBottom;
+            if(button){top=ThemeVisual.IsReferenceCustom?Color.FromArgb(169,145,205):ThemeVisual.Current.ButtonTop;bottom=ThemeVisual.Current.ButtonBottom;}
+            using(var path=Round(r,button?13:19))
+            using(var brush=new LinearGradientBrush(r,Color.FromArgb(AppearanceOptions.GlassAlpha(outer?145:button?192:211),top),Color.FromArgb(AppearanceOptions.GlassAlpha(outer?160:button?217:229),bottom),90f))
+            using(var edge=new LinearGradientBrush(r,Color.FromArgb(outer?170:215,Color.White),Color.FromArgb(outer?75:115,ThemeVisual.Current.Rim),90f))
+            using(var pen=new Pen(edge,1.15f)){
+                g.FillPath(brush,path);
+                if(button)using(var light=new LinearGradientBrush(r,Color.FromArgb(32,Color.White),Color.Transparent,90f))g.FillPath(light,path);
+                g.DrawPath(pen,path);
+            }
+        }
         internal static GraphicsPath Round(RectangleF r, float radius)
         {
             float d = Math.Min(radius * 2, Math.Min(r.Width, r.Height)); var p = new GraphicsPath();

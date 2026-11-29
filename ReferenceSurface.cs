@@ -280,21 +280,7 @@ namespace CodexAccountDock
         }
         private void MText(Graphics g,string value,float size,RectangleF box,Color color,bool bold=true,StringAlignment align=StringAlignment.Near){AppTypography.Draw(g,value,size,bold?FontStyle.Bold:FontStyle.Bold,box,color,align,true,"华文楷体");}
         private Color Ink {get{return ThemeVisual.IsReferenceCustom?Color.FromArgb(65,44,109):white;}}
-        private void MGlass(Graphics g,RectangleF r,bool button=false,bool outer=false){
-            Color top=ThemeVisual.IsReferenceCustom?Color.FromArgb(116,106,154):ThemeVisual.Current.PanelTop;
-            Color bottom=ThemeVisual.IsReferenceCustom?Color.FromArgb(82,78,118):ThemeVisual.Current.PanelBottom;
-            if(button){top=ThemeVisual.IsReferenceCustom?Color.FromArgb(169,145,205):ThemeVisual.Current.ButtonTop;bottom=ThemeVisual.Current.ButtonBottom;}
-            using(var path=Round(r,button?13:19))
-            using(var brush=new LinearGradientBrush(r,Color.FromArgb(AppearanceOptions.GlassAlpha(outer?145:button?192:211),top),Color.FromArgb(AppearanceOptions.GlassAlpha(outer?160:button?217:229),bottom),90f))
-            using(var edge=new LinearGradientBrush(r,Color.FromArgb(outer?170:215,white),Color.FromArgb(outer?75:115,ThemeVisual.Current.Rim),90f))
-            using(var pen=new Pen(edge,1.15f)){
-                g.FillPath(brush,path);
-                if(button){
-                    using(var light=new LinearGradientBrush(r,Color.FromArgb(32,white),Color.Transparent,90f))g.FillPath(light,path);
-                }
-                g.DrawPath(pen,path);
-            }
-        }
+        private void MGlass(Graphics g,RectangleF r,bool button=false,bool outer=false){ReferenceGlass.DrawOverview(g,r,button,outer);}
         private void MButton(Graphics g,RectangleF r,string label,string command,AccountMeta account=null,string icon=null,bool enabled=true){
             MGlass(g,r,true);if(icon!=null){float textWidth=label.Length>6?133:label.Length>4?90:84;
                 float start=r.X+(r.Width-textWidth-36)/2;
