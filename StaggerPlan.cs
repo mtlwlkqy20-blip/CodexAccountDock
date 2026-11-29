@@ -623,7 +623,7 @@ namespace CodexAccountDock
             }
         }
 
-        private sealed class PlanWindow : DockedGlassWindow
+        private sealed class PlanWindow : DockedGlassWindow,IPlanBackdropFrame
         {
             private readonly AccountStore store;
             private readonly PlanEngine planEngine;
@@ -670,6 +670,8 @@ namespace CodexAccountDock
             private int individualIndex = -1;
             private int previewPageIndex;
             private bool normalizingInterval;
+            private Bitmap backdrop;
+            private string backdropKey;
             private float PlanScale{get{return Math.Max(1f,ClientSize.Height/860f);}}
             private bool scalingPlan;private float appliedPlanScale=1;
             private readonly Dictionary<Control,Rectangle> basePlanBounds=new Dictionary<Control,Rectangle>();
@@ -1296,18 +1298,35 @@ namespace CodexAccountDock
 
             internal override void RefreshGlass()
             {
-                base.RefreshGlass(); ApplyColors();
+                backdropKey=null;base.RefreshGlass(); ApplyColors();
                 SetMessageMode(uniformMode); RefreshSchedulePreview(); Invalidate(true);
             }
             protected override void OnPaintBackground(PaintEventArgs e)
+            {PaintBackdropFrame(e.Graphics,Point.Empty);}
+            public void PaintBackdropFrame(Graphics graphics,Point origin)
             {
-                GlassBackdrop.DrawReferenceBackground(e.Graphics,ClientRectangle,false);
-                e.Graphics.SmoothingMode=SmoothingMode.AntiAlias;
-                using(var path=GraphicsExtensions.CreateRoundedPath(new Rectangle(1,1,Width-3,Height-3),28))
-                using(var pen=new Pen(Color.FromArgb(218,Color.White),1.45f))
-                using(var veil=new SolidBrush(Color.FromArgb(42,ThemeVisual.Current.PanelBottom)))
-                {pen.Alignment=PenAlignment.Inset;e.Graphics.FillPath(veil,path);e.Graphics.DrawPath(pen,path);}
+                Size size=ClientSize;
+                if(size.Width<4 || size.Height<4)return;
+                string key=size+"|"+ThemeSelection.Current+"|"+AppearanceOptions.Brightness+"|"+DynamicBackground.FrameVersion;
+                if(backdrop==null || backdropKey!=key)
+                {
+                    if(backdrop!=null)backdrop.Dispose();
+                    backdrop=new Bitmap(size.Width,size.Height,System.Drawing.Imaging.PixelFormat.Format24bppRgb);
+                    using(var frame=Graphics.FromImage(backdrop))
+                    {
+                        GlassBackdrop.DrawReferenceBackground(frame,new Rectangle(Point.Empty,size),false);
+                        frame.SmoothingMode=SmoothingMode.AntiAlias;
+                        using(var path=GraphicsExtensions.CreateRoundedPath(new Rectangle(1,1,size.Width-3,size.Height-3),28))
+                        using(var pen=new Pen(Color.FromArgb(218,Color.White),1.45f))
+                        using(var veil=new SolidBrush(Color.FromArgb(42,ThemeVisual.Current.PanelBottom)))
+                        {pen.Alignment=PenAlignment.Inset;frame.FillPath(veil,path);frame.DrawPath(pen,path);}
+                    }
+                    backdropKey=key;
+                }
+                graphics.DrawImageUnscaled(backdrop,-origin.X,-origin.Y);
             }
+            protected override void Dispose(bool disposing)
+            {if(disposing && backdrop!=null){backdrop.Dispose();backdrop=null;}base.Dispose(disposing);}
         }
 
         private sealed class PlanLineLabel : Label

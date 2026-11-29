@@ -55,7 +55,7 @@ namespace CodexAccountDock
             internal FeedHttpException(string message):base(message){}
         }
 
-        internal static async Task<string> FetchJsonAsync(string url,CancellationToken token)
+        internal static async Task<string> FetchJsonAsync(string url,CancellationToken token,bool preferConfiguredProxy=false)
         {
             token.ThrowIfCancellationRequested();
             Uri endpoint;
@@ -71,7 +71,8 @@ namespace CodexAccountDock
             };
             if(proxy!=null)
             {
-                attempts.Add(new Attempt {Proxy=proxy,Timeout=TimeSpan.FromSeconds(45),Route=proxyRoute,UseNative=nativeAvailable && proxy.Credentials==null});
+                var preferred=new Attempt {Proxy=proxy,Timeout=TimeSpan.FromSeconds(preferConfiguredProxy?12:45),Route=proxyRoute,UseNative=nativeAvailable && proxy.Credentials==null};
+                if(preferConfiguredProxy)attempts.Insert(0,preferred);else attempts.Add(preferred);
                 attempts.Add(new Attempt {Proxy=proxy,Timeout=TimeSpan.FromSeconds(35),Route=proxyRoute});
             }
             else if(nativeAvailable)attempts.Add(new Attempt {Proxy=null,Timeout=TimeSpan.FromSeconds(35),Route="direct"});

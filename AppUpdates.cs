@@ -67,13 +67,14 @@ namespace CodexAccountDock
             return new Release {Version=version,Name=name,Url=url,Bytes=bytes,Sha=digest.Substring(7),Notes=JsonUtil.Text(root,"body")};
         }
         internal static async Task<Release> Check(CancellationToken token)
-        {return Parse(await PublicFeedTransport.FetchJsonAsync(Endpoint,token),Edition);}
+        {return Parse(await PublicFeedTransport.FetchJsonAsync(Endpoint,token,true),Edition);}
         private static string ReadableNotes(string text)
         {
             text=System.Text.RegularExpressions.Regex.Replace(text??"","!\\[[^\\]]*\\]\\([^)]+\\)","");
             text=System.Text.RegularExpressions.Regex.Replace(text,"\\[([^\\]]+)\\]\\([^)]+\\)","$1");
             text=System.Text.RegularExpressions.Regex.Replace(text,"(?m)^#{1,6}\\s+","");
-            return text.Replace("**","").Replace("`","").Trim();
+            text=text.Replace("**","").Replace("`","").Trim();
+            return System.Text.RegularExpressions.Regex.Replace(text,@"(?:\r?\n[ \t]*){3,}","\r\n\r\n");
         }
         internal static async void CheckAutomatically(NotifyIcon tray)
         {
@@ -164,9 +165,12 @@ namespace CodexAccountDock
             private int value;
             internal int Value {get{return value;}set{this.value=Math.Max(0,Math.Min(1000,value));Invalidate();}}
             internal UpdateProgress(){DoubleBuffered=true;}
-            protected override void OnPaint(PaintEventArgs e)
+            protected override void OnPaintBackground(PaintEventArgs e)
             {
                 PlanVisualPainting.PaintBackdrop(this,e.Graphics);
+            }
+            protected override void OnPaint(PaintEventArgs e)
+            {
                 var box=new Rectangle(0,3,Math.Max(1,Width-1),Math.Max(1,Height-6));
                 e.Graphics.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
                 using(var shape=GraphicsExtensions.CreateRoundedPath(box,4))using(var brush=new SolidBrush(Color.FromArgb(80,ThemeVisual.Current.PanelBottom)))e.Graphics.FillPath(brush,shape);
@@ -175,21 +179,38 @@ namespace CodexAccountDock
         }
         private sealed class SettingsLabel:Label
         {
+            internal SettingsLabel(){DoubleBuffered=true;SetStyle(ControlStyles.SupportsTransparentBackColor,false);}
+            protected override void OnPaintBackground(PaintEventArgs e){PlanVisualPainting.PaintBackdrop(this,e.Graphics);}
             protected override void OnPaint(PaintEventArgs e)
             {
                 float size=Font.SizeInPoints*e.Graphics.DpiY/72f;
                 AppTypography.Draw(e.Graphics,Text,size,FontStyle.Bold,ClientRectangle,ForeColor,StringAlignment.Near,true,"华文楷体");
             }
         }
+        private sealed class SettingsGrid:TableLayoutPanel
+        {
+            internal SettingsGrid(){DoubleBuffered=true;SetStyle(ControlStyles.SupportsTransparentBackColor,false);}
+            protected override void OnPaintBackground(PaintEventArgs e){PlanVisualPainting.PaintBackdrop(this,e.Graphics);}
+        }
+        private sealed class SettingsPane:Panel
+        {
+            internal SettingsPane(){DoubleBuffered=true;AutoScroll=true;SetStyle(ControlStyles.SupportsTransparentBackColor,false);}
+            protected override void OnPaintBackground(PaintEventArgs e){PlanVisualPainting.PaintBackdrop(this,e.Graphics);}
+            protected override void OnScroll(ScrollEventArgs e){base.OnScroll(e);Invalidate(true);}
+        }
         private sealed class SettingsReading:LibraryGlass
         {
             internal SettingsReading(){Font=new Font("华文楷体",13,FontStyle.Bold);}
             private readonly List<string> lines=new List<string>();
             private string cachedText;private int cachedWidth;
-            protected override void OnPaint(PaintEventArgs e)
+            protected override void OnPaintBackground(PaintEventArgs e)
             {
                 var g=e.Graphics;PlanVisualPainting.PaintBackdrop(this,g);
-                ReferenceGlass.DrawOverview(g,new Rectangle(2,2,Width-5,Height-5));
+                if(Width>5 && Height>5)ReferenceGlass.DrawOverview(g,new Rectangle(2,2,Width-5,Height-5),false,true);
+            }
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                var g=e.Graphics;
                 int width=Math.Max(1,Width-52);
                 float pixels=Font.SizeInPoints*g.DpiY/72f;
                 if(cachedText!=Text || cachedWidth!=width) {
@@ -209,10 +230,10 @@ namespace CodexAccountDock
                     }
                     cachedText=Text;cachedWidth=width;
                 }
-                int pitch=(int)Math.Ceiling(pixels*1.7f);maximum=Math.Max(0,lines.Count*pitch+44-Height);scroll=Math.Min(scroll,maximum);
-                var state=g.Save();g.SetClip(new Rectangle(24,20,width,Math.Max(1,Height-40)));
+                int pitch=(int)Math.Ceiling(pixels*1.7f);maximum=Math.Max(0,lines.Count*pitch+28-Height);scroll=Math.Min(scroll,maximum);
+                var state=g.Save();g.SetClip(new Rectangle(24,14,width,Math.Max(1,Height-28)),System.Drawing.Drawing2D.CombineMode.Intersect);
                 for(int i=0;i<lines.Count;i++) {
-                    float y=20+i*pitch-scroll;if(y+pitch<20 || y>Height-20)continue;
+                    float y=14+i*pitch-scroll;if(y+pitch<14 || y>Height-14)continue;
                     AppTypography.Draw(g,lines[i],pixels,FontStyle.Bold,new RectangleF(24,y,width,pitch),Color.White,StringAlignment.Near,false,"华文楷体");
                 }
                 g.Restore(state);Bar(g);
@@ -225,13 +246,16 @@ namespace CodexAccountDock
             internal bool Checked;
             internal SettingToggle(){DoubleBuffered=true;Cursor=Cursors.Hand;TabStop=true;AccessibleRole=AccessibleRole.CheckButton;}
             protected override void OnKeyDown(KeyEventArgs e){base.OnKeyDown(e);if(e.KeyCode==Keys.Space){OnClick(EventArgs.Empty);e.Handled=true;}}
-            protected override void OnPaint(PaintEventArgs e)
+            protected override void OnPaintBackground(PaintEventArgs e)
             {
                 PlanVisualPainting.PaintBackdrop(this,e.Graphics);
-                ReferenceGlass.DrawOverview(e.Graphics,new Rectangle(2,2,Width-5,Height-5));
+                if(Width>5 && Height>5)ReferenceGlass.DrawOverview(e.Graphics,new Rectangle(2,2,Width-5,Height-5),false,true);
+            }
+            protected override void OnPaint(PaintEventArgs e)
+            {
                 var g=e.Graphics;g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-                AppTypography.Draw(g,Title,19,FontStyle.Bold,new Rectangle(24,16,Math.Max(1,Width-125),30),Color.White,StringAlignment.Near,true,"华文楷体");
-                AppTypography.Draw(g,Detail,15,FontStyle.Bold,new Rectangle(24,51,Math.Max(1,Width-125),27),Color.FromArgb(225,Color.White),StringAlignment.Near,true,"华文楷体");
+                AppTypography.Draw(g,Title,19,FontStyle.Bold,new Rectangle(22,12,Math.Max(1,Width-123),28),Color.White,StringAlignment.Near,true,"华文楷体");
+                AppTypography.Draw(g,Detail,15,FontStyle.Bold,new Rectangle(22,42,Math.Max(1,Width-123),23),Color.FromArgb(225,Color.White),StringAlignment.Near,true,"华文楷体");
                 var track=new Rectangle(Width-76,Height/2-14,54,28);
                 Color active=ThemeVisual.Blend(ThemeVisual.Current.ButtonBottom,ThemeVisual.Current.Accent,.27f);
                 using(var path=GraphicsExtensions.CreateRoundedPath(track,14))using(var fill=new SolidBrush(Checked?active:Color.FromArgb(150,ThemeVisual.Current.PanelBottom)))using(var edge=new Pen(Color.FromArgb(140,ThemeVisual.Current.Rim),1)){g.FillPath(fill,path);g.DrawPath(edge,path);}
@@ -239,8 +263,9 @@ namespace CodexAccountDock
                 if(Focused)ControlPaint.DrawFocusRectangle(g,new Rectangle(6,6,Width-12,Height-12));
             }
         }
-        private sealed class UpdateWindow:DockedGlassWindow,IPlanBackdropLayer
+        internal sealed class UpdateWindow:DockedGlassWindow,IPlanBackdropFrame
         {
+            internal static readonly Size PreferredWindowSize=new Size(640,688);
             private readonly SettingsLabel version=new SettingsLabel(),status=new SettingsLabel();
             private readonly SettingsReading notes=new SettingsReading();
             private readonly UpdateProgress progress=new UpdateProgress();
@@ -248,46 +273,82 @@ namespace CodexAccountDock
             private Release release;private string ready;private CancellationTokenSource operation;private bool busy;
             private static Font SettingsFont(float points){return new Font("华文楷体",points,FontStyle.Bold);}
             private static Button MakeButton(string text){return new PlanGlassButton {ChineseFontFamily="华文楷体",Text=text,Radius=16,Font=SettingsFont(13),Margin=new Padding(5,7,5,7)};}
-            private readonly Panel content=new Panel {Dock=DockStyle.Fill,BackColor=Color.Transparent};
+            private readonly Panel content=new SettingsPane {Dock=DockStyle.Fill};
+            private Bitmap backdrop;
+            private string backdropKey;
             private readonly List<Control> pages=new List<Control>();
             private readonly List<PlanGlassButton> tabs=new List<PlanGlassButton>();
             private readonly AccountPopup owner;
-            private readonly SettingsLabel saved=new SettingsLabel {Dock=DockStyle.Fill,Text="设置自动保存",TextAlign=ContentAlignment.MiddleLeft};
+            private string notice="设置自动保存";
             private static Color HeadingInk {get{return Color.White;}}
-            public void PaintPlanBackdropLayer(Graphics graphics,Rectangle bounds)
+            private void SetNotice(string text)
             {
-                if(content.Parent!=null) {
-                    Point point=PlanVisualPainting.RootOrigin(content,this);
-                    ReferenceGlass.DrawOverview(graphics,new Rectangle(20,28,Width-40,Math.Max(1,point.Y-30)),false,true);
-                    ReferenceGlass.DrawOverview(graphics,new Rectangle(20,point.Y+8,Width-40,Math.Max(1,content.Height-8)),false,true);
-                }
-                ReferenceGlass.DrawOverview(graphics,new Rectangle(20,Height-62,Width-40,36),false,true);
+                notice=text;
+                backdropKey=null;
+                Invalidate(true);
             }
-            protected override void OnPaintBackground(PaintEventArgs e){PlanVisualPainting.PaintBackdrop(this,e.Graphics);}
+            public void PaintBackdropFrame(Graphics graphics,Point origin)
+            {
+                Size size=ClientSize;
+                if(size.Width<1 || size.Height<1)return;
+                Point point=PlanVisualPainting.RootOrigin(content,this);
+                string key=size+"|"+point.Y+"|"+content.Height+"|"+ThemeSelection.Current+"|"+
+                    AppearanceOptions.Brightness+"|"+AppearanceOptions.GlassAlpha(145)+"|"+DynamicBackground.FrameVersion;
+                if(backdrop==null || backdropKey!=key)
+                {
+                    if(backdrop!=null)backdrop.Dispose();
+                    backdrop=new Bitmap(size.Width,size.Height,System.Drawing.Imaging.PixelFormat.Format24bppRgb);
+                    using(Graphics frame=Graphics.FromImage(backdrop))
+                    {
+                        frame.Clear(ThemeVisual.Current.PanelBottom);
+                        GlassBackdrop.DrawReferenceBackground(frame,new Rectangle(Point.Empty,size),false);
+                        frame.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                        if(content.Parent!=null && size.Width>40)
+                        {
+                            ReferenceGlass.DrawOverview(frame,new Rectangle(17,17,size.Width-35,size.Height-35),false,true);
+                            using(var divider=new Pen(Color.FromArgb(106,ThemeVisual.Current.Rim)))
+                            {
+                                frame.DrawLine(divider,34,point.Y+2,size.Width-35,point.Y+2);
+                                frame.DrawLine(divider,34,size.Height-51,size.Width-35,size.Height-51);
+                            }
+                            AppTypography.Draw(frame,notice,15,FontStyle.Bold,new Rectangle(34,size.Height-48,size.Width-68,25),Color.White,StringAlignment.Near,true,"华文楷体");
+                        }
+                    }
+                    backdropKey=key;
+                }
+                graphics.DrawImageUnscaled(backdrop,-origin.X,-origin.Y);
+            }
+            protected override void OnPaintBackground(PaintEventArgs e){PaintBackdropFrame(e.Graphics,Point.Empty);}
+            internal override void RefreshGlass(){backdropKey=null;base.RefreshGlass();}
+            protected override void Dispose(bool disposing)
+            {
+                if(disposing && backdrop!=null){backdrop.Dispose();backdrop=null;}
+                base.Dispose(disposing);
+            }
             private static SettingsLabel Caption(string text,int size)
-            {return new SettingsLabel {Text=text,Font=SettingsFont(size),ForeColor=HeadingInk,Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleLeft,BackColor=Color.Transparent};}
+            {return new SettingsLabel {Text=text,Font=SettingsFont(size),ForeColor=HeadingInk,Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleLeft};}
             private static TableLayoutPanel Page(params int[] heights)
             {
-                var panel=new TableLayoutPanel {Dock=DockStyle.Fill,ColumnCount=1,RowCount=heights.Length,BackColor=Color.Transparent,Padding=new Padding(6,16,6,0)};
+                var panel=new SettingsGrid {Dock=DockStyle.Fill,ColumnCount=1,RowCount=heights.Length,Padding=new Padding(6,10,6,0)};
                 foreach(int height in heights)panel.RowStyles.Add(new RowStyle(height==0?SizeType.Percent:SizeType.Absolute,height==0?100:height));
                 return panel;
             }
             private Control Toggle(string title,string detail,bool value,Action<bool> changed,bool enabled)
             {
                 var toggle=new SettingToggle {Dock=DockStyle.Fill,Title=title,Detail=detail,Checked=value,Enabled=enabled,Margin=new Padding(0,5,0,5)};
-                toggle.Click+=delegate {try{changed(!toggle.Checked);toggle.Checked=!toggle.Checked;saved.Text="设置已保存";}catch(Exception ex){saved.Text="保存失败 · "+ex.Message;}toggle.Invalidate();};
+                toggle.Click+=delegate {try{changed(!toggle.Checked);toggle.Checked=!toggle.Checked;SetNotice("设置已保存");}catch(Exception ex){SetNotice("保存失败 · "+ex.Message);}toggle.Invalidate();};
                 return toggle;
             }
             internal UpdateWindow(AccountPopup host=null)
             {
-                owner=host;Text="软件设置";Size=new Size(620,780);MinimumSize=new Size(460,660);Padding=new Padding(26);
-                var layout=Page(64,56,0,48);
-                var heading=new TableLayoutPanel {Dock=DockStyle.Fill,ColumnCount=2,BackColor=Color.Transparent};
+                owner=host;Text="软件设置";Size=PreferredWindowSize;MinimumSize=new Size(460,620);Padding=new Padding(24,18,24,18);
+                var layout=Page(55,50,0,35);
+                var heading=new SettingsGrid {Dock=DockStyle.Fill,ColumnCount=2};
                 heading.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));heading.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,48));
                 heading.Controls.Add(Caption("软件设置",24),0,0);
                 var close=MakeButton("×");close.Dock=DockStyle.Fill;close.Click+=delegate {Close();};heading.Controls.Add(close,1,0);
                 layout.Controls.Add(heading,0,0);
-                var navigation=new TableLayoutPanel {Dock=DockStyle.Fill,ColumnCount=3,BackColor=Color.Transparent};
+                var navigation=new SettingsGrid {Dock=DockStyle.Fill,ColumnCount=3};
                 int index=0;
                 foreach(string title in new[]{"启动与常规","外观与背景","更新与维护"}) {
                     navigation.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100f/3));
@@ -295,53 +356,132 @@ namespace CodexAccountDock
                     tab.Click+=delegate {SelectPage(pageIndex);};tabs.Add(tab);navigation.Controls.Add(tab,index++,0);
                 }
                 layout.Controls.Add(navigation,0,1);layout.Controls.Add(content,0,2);
-                var general=Page(44,104,104,76,190,0);
+                var general=Page(38,88,88,58,134,0,36,110,56);
                 general.Controls.Add(Caption("启动与更新提醒",17),0,0);
                 general.Controls.Add(Toggle("登录 Windows 时启动","启动后驻留系统托盘",owner!=null && owner.SettingsContext!=null && owner.SettingsContext.StartWithWindows,delegate(bool value){owner.SettingsContext.SetStartup(value);if(owner.SettingsContext.StartWithWindows!=value)throw new IOException("开机启动设置未生效");},owner!=null && owner.SettingsContext!=null),0,1);
                 general.Controls.Add(Toggle("自动检查新版本","只检查与提醒，下载由你开始",Automatic,delegate(bool value){Automatic=value;},true),0,2);
-                var openUpdates=MakeButton("查看版本与更新内容  ›");openUpdates.Dock=DockStyle.Fill;openUpdates.Click+=delegate {SelectPage(2);};general.Controls.Add(openUpdates,0,3);
-                general.Controls.Add(new SettingsReading {Text="当前版本  "+Current.ToString(3)+" · "+Edition+"\r\n\r\n快捷唤出  Ctrl + Alt + D\r\n关闭主窗口后可从系统托盘找回。",Dock=DockStyle.Fill},0,4);
-                var appearance=Page(40,64,64,64,64,64,0);
-                appearance.Controls.Add(Caption("主题与玻璃外观",17),0,0);
-                string[] commands={"theme","background","glass","default","video"};string[] labels={"主题典藏 · 山河与四季  ›","更换背景 · 图片或视频  ›","背景亮度与玻璃不透明度  ›","恢复默认白龙背景","播放 / 暂停动态背景"};
-                for(int i=0;i<commands.Length;i++) {
-                    string command=commands[i];var button=MakeButton(labels[i]);button.Dock=DockStyle.Fill;button.Enabled=owner!=null;
-                    button.Click+=delegate {try{owner.OpenAppearanceSetting(command);RefreshGlass();saved.Text="外观已更新";}catch(Exception ex){saved.Text=ex.Message;}};
-                    appearance.Controls.Add(button,0,i+1);
-                }
-                appearance.Controls.Add(Toggle("四季微动","背景中的轻微动态效果",ThemeSelection.Motion,delegate(bool value){ThemeSelection.Motion=value;if(owner!=null)owner.Invalidate(true);},true),0,6);
-                var updates=Page(40,46,24,0,54,54,50);
+                var openUpdates=MakeButton("查看版本与更新内容  ›");openUpdates.Dock=DockStyle.Fill;openUpdates.Click+=delegate {SelectPage(2);};
+                general.Controls.Add(openUpdates,0,3);
+                general.Controls.Add(new SettingsReading {Text="当前版本  "+Current.ToString(3)+" · "+Edition+"\r\n快捷唤出  Ctrl + Alt + D\r\n关闭主窗口后可从系统托盘找回。",Dock=DockStyle.Fill},0,4);
+                general.Controls.Add(Caption("本机文件与备份",17),0,6);
+                general.Controls.Add(new SettingsReading {Text="账号、项目绑定和错峰计划保存在 data 文件夹。\r\n升级前可备份这个文件夹，换电脑后需重新登录。",Dock=DockStyle.Fill},0,7);
+                general.Controls.Add(SettingsColumns(FolderAction("打开数据目录  ↗",PortablePaths.Data),FolderAction("打开程序目录  ↗",PortablePaths.Root)),0,8);
+                var appearance=BuildAppearancePage();
+                var updates=Page(38,32,29,12,32,0,62,62);
                 updates.Controls.Add(Caption("软件更新",17),0,0);
-                version.Text="当前 "+Current.ToString(3)+" · "+Edition;version.Dock=DockStyle.Fill;version.Font=SettingsFont(13);version.ForeColor=HeadingInk;version.TextAlign=ContentAlignment.MiddleLeft;
-                updates.Controls.Add(version,0,1);progress.Dock=DockStyle.Fill;updates.Controls.Add(progress,0,2);
-                notes.Font=SettingsFont(13);notes.Dock=DockStyle.Fill;notes.Text="更新内容\r\n\r\n点击检查更新，读取 GitHub 最新正式版。\r\n\r\n下载时显示进度，支持暂停与继续。校验完成后，可以打开安装器更新当前目录。";updates.Controls.Add(notes,0,3);
-                status.Dock=DockStyle.Fill;status.Font=SettingsFont(11);status.ForeColor=HeadingInk;status.Text="尚未检查";status.TextAlign=ContentAlignment.MiddleLeft;updates.Controls.Add(status,0,4);
-                check=MakeButton("检查更新");download=MakeButton("下载更新");install=MakeButton("安装更新并退出");
-                var actions=new TableLayoutPanel {Dock=DockStyle.Fill,ColumnCount=2,BackColor=Color.Transparent};actions.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));actions.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));check.Dock=download.Dock=DockStyle.Fill;actions.Controls.Add(check,0,0);actions.Controls.Add(download,1,0);updates.Controls.Add(actions,0,5);
-                var finish=new TableLayoutPanel {Dock=DockStyle.Fill,ColumnCount=2,BackColor=Color.Transparent};finish.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));finish.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));install.Dock=DockStyle.Fill;
-                var github=MakeButton("GitHub 发行页 ↗");github.Dock=DockStyle.Fill;github.Click+=delegate {Process.Start(new ProcessStartInfo(Repository+"/releases/latest"){UseShellExecute=true});};finish.Controls.Add(install,0,0);finish.Controls.Add(github,1,0);updates.Controls.Add(finish,0,6);
-                foreach(var page in new[]{general,appearance,updates}){pages.Add(page);content.Controls.Add(page);}
-                saved.Font=SettingsFont(11);saved.ForeColor=HeadingInk;layout.Controls.Add(saved,0,3);Controls.Add(layout);SelectPage(0);
+                version.Text="当前版本  "+Current.ToString(3)+" · "+Edition;
+                version.Dock=DockStyle.Fill;version.Font=SettingsFont(13);version.ForeColor=HeadingInk;
+                updates.Controls.Add(version,0,1);
+                status.Dock=DockStyle.Fill;status.Font=SettingsFont(12);status.ForeColor=HeadingInk;status.Text="尚未检查新版本";
+                updates.Controls.Add(status,0,2);
+                progress.Dock=DockStyle.Fill;progress.Visible=false;updates.Controls.Add(progress,0,3);
+                updates.Controls.Add(Caption("版本说明",14),0,4);
+                notes.Font=SettingsFont(13);notes.Dock=DockStyle.Fill;
+                notes.Text="点击「检查更新」查看最新正式版的更新内容。\r\n有新版本时，可在这里下载安装。";
+                updates.Controls.Add(notes,0,5);
+                check=MakeButton("检查更新");download=MakeButton("下载更新");install=MakeButton("安装更新");
+                ((PlanGlassButton)check).Active=true;
+                var github=MakeButton("GitHub 发行页 ↗");
+                foreach(Button action in new[]{check,download,github,install})action.Margin=new Padding(8,7,8,7);
+                github.Click+=delegate {Process.Start(new ProcessStartInfo(Repository+"/releases/latest"){UseShellExecute=true});};
+                updates.Controls.Add(SettingsColumns(check,download),0,6);
+                updates.Controls.Add(SettingsColumns(github,install),0,7);
+                foreach(var page in new[]{general,appearance,updates})
+                {
+                    page.Dock=DockStyle.Top;
+                    pages.Add(page);
+                    content.Controls.Add(page);
+                }
+                content.ClientSizeChanged+=delegate {FitPages();};
+                Controls.Add(layout);SelectPage(0);
                 download.Enabled=install.Enabled=false;
                 check.Click+=async delegate {await CheckNow();};download.Click+=async delegate {if(busy){if(operation!=null)operation.Cancel();return;}await DownloadNow();};install.Click+=async delegate {await InstallNow();};
                 FormClosing+=delegate {if(operation!=null)operation.Cancel();};
+            }
+            private static TableLayoutPanel SettingsColumns(params Control[] controls)
+            {
+                var row=new SettingsGrid {Dock=DockStyle.Fill,ColumnCount=controls.Length,RowCount=1,Margin=Padding.Empty};
+                for(int i=0;i<controls.Length;i++)
+                {
+                    row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100f/controls.Length));
+                    controls[i].Dock=DockStyle.Fill;
+                    row.Controls.Add(controls[i],i,0);
+                }
+                return row;
+            }
+            private Button AppearanceAction(string caption,string command)
+            {
+                var button=MakeButton(caption);
+                button.Enabled=owner!=null;
+                button.Margin=new Padding(5,4,5,4);
+                button.Click+=delegate {try{owner.OpenAppearanceSetting(command);RefreshGlass();}catch(Exception ex){SetNotice(ex.Message);}};
+                return button;
+            }
+            private Button FolderAction(string caption,string path)
+            {
+                var button=MakeButton(caption);
+                button.Click+=delegate {
+                    try { Directory.CreateDirectory(path);Process.Start("explorer.exe", "\""+path+"\""); }
+                    catch(Exception ex){SetNotice("无法打开目录 · "+ex.Message);}
+                };
+                return button;
+            }
+            private TableLayoutPanel BuildAppearancePage()
+            {
+                var page=Page(35,45,45,76,36,0);
+                page.Controls.Add(Caption("背景与显示",17),0,0);
+                page.Controls.Add(SettingsColumns(AppearanceAction("更换图片或视频  ›","background"),AppearanceAction("亮度与透明度  ›","glass")),0,1);
+                page.Controls.Add(SettingsColumns(AppearanceAction("恢复白龙背景","default"),AppearanceAction("播放 / 暂停视频","video")),0,2);
+                page.Controls.Add(Toggle("四季微动","背景中的轻微动态效果",ThemeSelection.Motion,delegate(bool value){ThemeSelection.Motion=value;if(owner!=null)owner.Invalidate(true);},true),0,3);
+                page.Controls.Add(Caption("主题典藏",17),0,4);
+                var choices=ThemeArt.Ids.Concat(new[]{"custom"}).ToArray();
+                var gallery=new SettingsGrid {Dock=DockStyle.Fill,ColumnCount=3,RowCount=2};
+                for(int i=0;i<3;i++)gallery.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100f/3));
+                for(int i=0;i<2;i++)gallery.RowStyles.Add(new RowStyle(SizeType.Percent,50));
+                for(int i=0;i<choices.Length;i++)
+                {
+                    string id=choices[i];
+                    var tile=new ThemeSelection.ThemeTile(id,true){Dock=DockStyle.Fill,Margin=new Padding(3,3,3,3)};
+                    tile.Click+=delegate
+                    {
+                        if(id==ThemeSelection.Current)return;
+                        if(owner!=null && !owner.ApplyTheme(id))return;
+                        if(owner==null)ThemeSelection.Select(id,false);
+                        RefreshGlass();
+                        SetNotice("已应用 · "+ThemeSelection.Name);
+                    };
+                    gallery.Controls.Add(tile,i%3,i/3);
+                }
+                page.Controls.Add(gallery,0,5);
+                return page;
             }
             internal void SelectPage(int index)
             {
                 for(int i=0;i<pages.Count;i++){pages[i].Visible=i==index;tabs[i].Active=i==index;tabs[i].Invalidate();}
                 pages[index].BringToFront();
+                FitPages();
+                content.AutoScrollPosition=Point.Empty;
+                content.Invalidate(true);
+            }
+            private void FitPages()
+            {
+                for(int i=0;i<pages.Count;i++)
+                {
+                    int height=Math.Max(i==0?618:430,content.ClientSize.Height);
+                    if(pages[i].Height!=height)pages[i].Height=height;
+                }
             }
             private async Task CheckNow()
             {
                 if(busy)return;busy=true;check.Enabled=download.Enabled=install.Enabled=false;
-                operation=new CancellationTokenSource();status.Text="正在读取 GitHub 发行信息…";
-                try {release=await Check(operation.Token);if(IsDisposed)return;ready=null;notes.Text=ReadableNotes(release.Notes);version.Text="当前 "+Current.ToString(3)+"    最新 "+release.Version+" · "+Edition;status.Text=release.Version>Current?"发现更新 · 点击下载获取对应安装包":"当前已是最新版本";download.Enabled=release.Version>Current;progress.Value=0;}
+                operation=new CancellationTokenSource();status.Text="正在检查 GitHub 正式版…";
+                try {release=await Check(operation.Token);if(IsDisposed)return;ready=null;notes.Text=ReadableNotes(release.Notes);version.Text="当前 "+Current.ToString(3)+" · "+Edition+"      最新正式版 "+release.Version.ToString(3);status.Text=release.Version>Current?"发现新版本，可以下载更新":release.Version==Current?"已是最新正式版":"当前版本高于最新正式版";download.Enabled=release.Version>Current;progress.Value=0;progress.Visible=false;}
                 catch(Exception ex){if(!IsDisposed)status.Text="检查未完成 · "+ex.Message;}
                 finally {busy=false;if(!IsDisposed)check.Enabled=true;operation.Dispose();operation=null;}
             }
             private async Task DownloadNow()
             {
-                if(release==null)return;busy=true;check.Enabled=false;download.Text="暂停下载";operation=new CancellationTokenSource();
+                if(release==null)return;busy=true;check.Enabled=false;download.Text="暂停下载";progress.Visible=true;operation=new CancellationTokenSource();
                 try {ready=await Download(release,delegate(long bytes){if(IsDisposed)return;progress.Value=(int)(bytes*1000/release.Bytes);status.Text="正在下载 "+(bytes/1000000d).ToString("0.0")+" / "+(release.Bytes/1000000d).ToString("0.0")+" MB";},operation.Token);if(!IsDisposed){status.Text="下载完成 · SHA256 校验通过";install.Enabled=true;}}
                 catch(OperationCanceledException){if(!IsDisposed)status.Text="下载已暂停，可继续下载";}
                 catch(Exception ex){if(!IsDisposed)status.Text=operation.IsCancellationRequested?"下载已暂停，可继续下载":"下载未完成 · "+ex.Message;}

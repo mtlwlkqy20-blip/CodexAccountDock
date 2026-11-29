@@ -560,7 +560,7 @@ namespace CodexAccountDock
             finally{changingBackground=false;if(!IsDisposed)UseWaitCursor=false;}
         }
 
-        private void ApplyTheme(string id)
+        internal bool ApplyTheme(string id)
         {
             try
             {
@@ -571,8 +571,9 @@ namespace CodexAccountDock
                 DailyNews.RefreshAppearance();
                 SidePanels.RefreshAppearance();
                 Rebuild(); Invalidate(true);
+                return true;
             }
-            catch(Exception ex) { MessageBox.Show(this,"主题未能保存："+ex.Message,"主题"); }
+            catch(Exception ex) { MessageBox.Show(this,"主题未能保存："+ex.Message,"主题"); return false; }
         }
 
         internal DockContext SettingsContext {get{return context;}}
@@ -718,7 +719,7 @@ namespace CodexAccountDock
 
         public void BeginQuotaRefresh(AccountMeta[] accounts)
         {
-            refreshStates.Clear(); refreshFinished=false; refreshSaved=true;
+            refreshStates.Clear(); refreshFinished=false; refreshSaved=true; quotaSupplement=false;
             foreach(AccountMeta account in accounts) refreshStates[account.Id]="waiting";
             UpdateQuotaFeedback();
         }
@@ -731,9 +732,12 @@ namespace CodexAccountDock
 
         public void FinishQuotaRefresh(bool saved)
         {
-            refreshFinished=true; refreshSaved=saved;
+            refreshFinished=true; refreshSaved=saved; quotaSupplement=false;
             UpdateQuotaFeedback();
         }
+
+        private bool quotaSupplement;
+        public void BeginQuotaSupplement(){quotaSupplement=true;UpdateQuotaFeedback();}
 
         private void UpdateQuotaFeedback()
         {
@@ -742,7 +746,7 @@ namespace CodexAccountDock
             int pending=refreshStates.Values.Count(delegate(string state){return state=="partial";});
             int total=refreshStates.Count;
             refreshSummary.Text=total==0 ? "没有已登记账号，请先添加或登记当前账号" :
-                (refreshFinished ? "本次完成" : "正在更新 "+(ok+pending+failed)+"/"+total)+"  ·  成功 "+ok+(pending>0?"  ·  待刷新 "+pending:"")+"  ·  失败 "+failed;
+                (refreshFinished ? "本次完成" : quotaSupplement ? "额度查询完成 · 补充账号信息中" : "正在查额度 "+(ok+pending+failed)+"/"+total)+"  ·  成功 "+ok+(pending>0?"  ·  待刷新 "+pending:"")+"  ·  失败 "+failed;
             if(refreshFinished && !refreshSaved) refreshSummary.Text+="  ·  保存失败";
             foreach(AccountRow row in list.Controls.OfType<AccountRow>())
             {

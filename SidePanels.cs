@@ -31,6 +31,25 @@ namespace CodexAccountDock
             return new Rectangle(x, y, width, height);
         }
 
+        internal static Rectangle SettingsBounds(Rectangle account, Rectangle area)
+        {
+            const int gap = 8;
+            Size preferred = AppUpdates.UpdateWindow.PreferredWindowSize;
+            int left = account.Left - area.Left - gap;
+            int right = area.Right - account.Right - gap;
+            int side = Math.Max(left, right);
+            int width = Math.Min(preferred.Width, area.Width);
+            int height = Math.Min(account.Height, area.Height);
+            bool dock = side >= Math.Min(560, width);
+            if (dock) width = Math.Min(width, side);
+            int x = dock ? (left >= right ? account.Left - gap - width : account.Right + gap)
+                : account.Left + (account.Width - width) / 2;
+            int y = account.Top;
+            x = Math.Max(area.Left, Math.Min(x, area.Right - width));
+            y = Math.Max(area.Top, Math.Min(y, area.Bottom - height));
+            return new Rectangle(x, y, width, height);
+        }
+
         internal static void Activate(Form account, Form panel)
         {
             if (account == null || account.IsDisposed || panel == null || panel.IsDisposed) return;
@@ -75,10 +94,10 @@ namespace CodexAccountDock
             aligning = true;
             try
             {
-                Rectangle target = DockBounds(owner.Bounds, Screen.FromControl(owner).WorkingArea);
-                if((active.Text=="错峰计划" || active.Text=="软件设置") && target.Width<500)
+                Rectangle area = Screen.FromControl(owner).WorkingArea;
+                Rectangle target = active is AppUpdates.UpdateWindow ? SettingsBounds(owner.Bounds, area) : DockBounds(owner.Bounds, area);
+                if(active.Text=="错峰计划" && target.Width<500)
                 {
-                    Rectangle area=Screen.FromControl(owner).WorkingArea;
                     target.Width=Math.Min(500,area.Width);
                     target.X=Math.Max(area.Left,Math.Min(target.X,area.Right-target.Width));
                 }

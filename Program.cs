@@ -625,27 +625,33 @@ namespace CodexAccountDock
     {
         private const int MaxResponseBytes = 2 * 1024 * 1024;
 
-        public static async Task<QuotaResult> FetchAsync(byte[] raw)
+        private static HttpClient CreateClient(byte[] raw)
         {
             AuthIdentity identity = AuthCodec.Parse(raw);
-            using (HttpClient client = new HttpClient())
-            {
-                client.Timeout = Timeout.InfiniteTimeSpan;
-                client.DefaultRequestHeaders.TryAddWithoutValidation("Authorization", "Bearer " + identity.AccessToken);
-                client.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "codex-cli");
-                client.DefaultRequestHeaders.TryAddWithoutValidation("Accept", "application/json");
-                if (!string.IsNullOrWhiteSpace(identity.AccountId)) client.DefaultRequestHeaders.TryAddWithoutValidation("ChatGPT-Account-Id", identity.AccountId);
+            var client = new HttpClient();
+            client.Timeout = Timeout.InfiniteTimeSpan;
+            client.DefaultRequestHeaders.TryAddWithoutValidation("Authorization", "Bearer " + identity.AccessToken);
+            client.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "codex-cli");
+            client.DefaultRequestHeaders.TryAddWithoutValidation("Accept", "application/json");
+            if (!string.IsNullOrWhiteSpace(identity.AccountId)) client.DefaultRequestHeaders.TryAddWithoutValidation("ChatGPT-Account-Id", identity.AccountId);
+            return client;
+        }
 
+        public static async Task<QuotaResult> FetchAsync(byte[] raw)
+        {
+            using (HttpClient client = CreateClient(raw))
+            {
                 string json = await GetLimitedStringAsync(client, "https://chatgpt.com/backend-api/wham/usage").ConfigureAwait(false);
-                QuotaResult result = ParseResponse(json);
-                try
-                {
-                    string creditsJson = await GetLimitedStringAsync(client, "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits").ConfigureAwait(false);
-                    result.ResetCredits = ParseResetCredits(creditsJson);
-                    result.ResetCreditDetails = ResetCreditInfo.Parse(creditsJson);
-                }
-                catch { result.ResetCredits = -1; }
-                return result;
+                return ParseResponse(json);
+            }
+        }
+
+        public static async Task<QuotaResult> FetchCreditsAsync(byte[] raw)
+        {
+            using (HttpClient client = CreateClient(raw))
+            {
+                string json = await GetLimitedStringAsync(client, "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits").ConfigureAwait(false);
+                return new QuotaResult { ResetCredits=ParseResetCredits(json), ResetCreditDetails=ResetCreditInfo.Parse(json) };
             }
         }
 
@@ -1264,26 +1270,44 @@ namespace CodexAccountDock
             AccountMeta[] snapshot=SelectRefreshTargets(store.Settings.Accounts,targetId);
             popup.BeginQuotaRefresh(snapshot);
             bool saved=false;
+            var creditTargets=new HashSet<string>();
             try
             {
             using(var quotaGate=new SemaphoreSlim(3))
                 await Task.WhenAll(snapshot.Select(async delegate(AccountMeta meta) {
                     await quotaGate.WaitAsync();
-                    try { await RefreshAccountAsync(meta,delegate { return QuotaClient.FetchAsync(store.LoadRaw(meta)); },popup.SetQuotaRefreshState); }
+                    try {
+                        await RefreshAccountAsync(meta,async delegate {
+                            byte[] raw=store.LoadRaw(meta);
+                            try{return await QuotaClient.FetchAsync(raw);}
+                            finally{Array.Clear(raw,0,raw.Length);}
+                        },delegate(string id,string state) {
+                            if(state=="success" && !Palette.IsFree(meta))creditTargets.Add(id);
+                            popup.SetQuotaRefreshState(id,state);
+                        });
+                    }
                     finally { quotaGate.Release(); }
                 }));
+            store.Save();
             popup.Rebuild();
-            using(var detailsGate=new SemaphoreSlim(2))
+            bool token=store.Settings.AccountUsageConsent;
+            bool subscription=store.Settings.SubscriptionReadConsent;
+            if(snapshot.Length>0 && (token || subscription || creditTargets.Count>0))
+            {
+                popup.BeginQuotaSupplement();
+                using(var detailsGate=new SemaphoreSlim(2))
                 await Task.WhenAll(snapshot.Select(async delegate(AccountMeta meta) {
                     await detailsGate.WaitAsync();
                     try {
                         var details=new List<Task>();
-                        if(store.Settings.AccountUsageConsent)details.Add(RefreshAccountTokensAsync(meta));
-                        if(store.Settings.SubscriptionReadConsent)details.Add(RefreshSubscriptionQuietlyAsync(meta));
+                        if(creditTargets.Contains(meta.Id))details.Add(RefreshResetCreditsAsync(meta));
+                        if(token)details.Add(RefreshAccountTokensAsync(meta));
+                        if(subscription)details.Add(RefreshSubscriptionQuietlyAsync(meta));
                         await Task.WhenAll(details);
                     } finally { detailsGate.Release(); }
                 }));
-            store.Save();
+                store.Save();
+            }
             saved=true;
             if (userInitiated && store.Settings.Accounts.Count == 0) MessageBox.Show("请先登记账号。", "Codex 账号", MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
@@ -1390,6 +1414,21 @@ namespace CodexAccountDock
 
         private static void ClearMonthlyCache(AccountMeta meta)
         {meta.MonthlyRemaining=-1;meta.MonthlyResetAt=0;meta.HasMonthlyLimit=false;}
+
+        private async Task RefreshResetCreditsAsync(AccountMeta meta)
+        {
+            byte[] raw=null;
+            try
+            {
+                raw=store.LoadRaw(meta);
+                QuotaResult result=await QuotaClient.FetchCreditsAsync(raw);
+                if(result.ResetCredits<0)return;
+                meta.ResetCredits=result.ResetCredits;
+                meta.ResetCreditDetails=result.ResetCreditDetails;
+            }
+            catch { }
+            finally{if(raw!=null)Array.Clear(raw,0,raw.Length);}
+        }
 
         private async Task RefreshAccountTokensAsync(AccountMeta meta)
         {

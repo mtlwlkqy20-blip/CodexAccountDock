@@ -408,8 +408,11 @@ namespace CodexAccountDock
                 MeasuredBar(g,bar,meter.Item2);
                 MText(g,Palette.Percent(meter.Item2),25,new RectangleF(x+w-105,center-18,69,36),white,true,StringAlignment.Far);
                 string countdown=AppUpdates.RecoveryText(meter.Item3,a.LastQuotaAt);
-                MText(g,owner.ReferenceDetailed?countdown:ResetClock(meter.Item3),18,new RectangleF(left+19,center,180,28),white);
-                resetTips.Add(Tuple.Create(new RectangleF(left*ReferenceFactor,top*ReferenceFactor,(w-44)*ReferenceFactor,pitch*ReferenceFactor),meter.Item1+"："+(owner.ReferenceDetailed?Palette.Countdown(meter.Item3):ResetClock(meter.Item3))));
+                string caption=countdown=="已到恢复时间 · 请刷新"?"已到时间 · 请刷新":
+                    countdown=="周期时间待官方更新"?"恢复时间待更新":countdown;
+                var captionBox=new RectangleF(left+19,center,bar.Left-left-29,28);
+                MText(g,owner.ReferenceDetailed?caption:ResetClock(meter.Item3),18,captionBox,white);
+                resetTips.Add(Tuple.Create(new RectangleF(left*ReferenceFactor,top*ReferenceFactor,(w-44)*ReferenceFactor,pitch*ReferenceFactor),meter.Item1+"："+(owner.ReferenceDetailed?countdown:ResetClock(meter.Item3))));
                 MLine(g,left,top+pitch,x+w-22,top+pitch);
             }
             MLine(g,left,foot-5,x+w-22,foot-5);

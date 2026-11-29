@@ -18,19 +18,24 @@ namespace CodexAccountDock
             Control root=control.FindForm();
             if(root==null){root=control;while(root.Parent!=null)root=root.Parent;}
             Point origin=RootOrigin(control,root);
+            IPlanBackdropFrame frame=root as IPlanBackdropFrame;
             GraphicsState saved=graphics.Save();
             try
             {
                 graphics.TranslateTransform(-origin.X,-origin.Y);
-                GlassBackdrop.DrawReferenceBackground(graphics,new Rectangle(Point.Empty,root.ClientSize),false);
-                IPlanBackdropLayer rootLayer=root as IPlanBackdropLayer;
-                if(rootLayer!=null)rootLayer.PaintPlanBackdropLayer(graphics,new Rectangle(Point.Empty,root.ClientSize));
-                else if(root.Width>3 && root.Height>3)
+                if(frame!=null)frame.PaintBackdropFrame(graphics,Point.Empty);
+                else
                 {
-                    Rectangle box=new Rectangle(1,1,root.Width-3,root.Height-3);
-                    using(GraphicsPath path=GraphicsExtensions.CreateRoundedPath(box,28))
-                    using(SolidBrush veil=new SolidBrush(Color.FromArgb(42,ThemeVisual.Current.PanelBottom)))
-                    {graphics.SmoothingMode=SmoothingMode.AntiAlias;graphics.FillPath(veil,path);}
+                    GlassBackdrop.DrawReferenceBackground(graphics,new Rectangle(Point.Empty,root.ClientSize),false);
+                    IPlanBackdropLayer rootLayer=root as IPlanBackdropLayer;
+                    if(rootLayer!=null)rootLayer.PaintPlanBackdropLayer(graphics,new Rectangle(Point.Empty,root.ClientSize));
+                    else if(root.Width>3 && root.Height>3)
+                    {
+                        Rectangle box=new Rectangle(1,1,root.Width-3,root.Height-3);
+                        using(GraphicsPath path=GraphicsExtensions.CreateRoundedPath(box,28))
+                        using(SolidBrush veil=new SolidBrush(Color.FromArgb(42,ThemeVisual.Current.PanelBottom)))
+                        {graphics.SmoothingMode=SmoothingMode.AntiAlias;graphics.FillPath(veil,path);}
+                    }
                 }
                 List<Control> ancestors=new List<Control>();
                 for(Control p=control.Parent;p!=null && p!=root;p=p.Parent)ancestors.Add(p);
@@ -73,6 +78,11 @@ namespace CodexAccountDock
         {
             return ThemeVisual.Blend(look.PanelBottom, look.PanelTop, .18f);
         }
+    }
+
+    internal interface IPlanBackdropFrame
+    {
+        void PaintBackdropFrame(Graphics graphics,Point origin);
     }
 
     internal interface IPlanBackdropLayer

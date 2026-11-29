@@ -1,6 +1,8 @@
 param(
     [ValidateSet('Standard','Pet')][string]$Edition='Standard',
-    [string]$PetInstallerPath
+    [string]$PetInstallerPath,
+    [string]$ApprovedPetExePath,
+    [string]$ApprovedPetExeSha256
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -10,6 +12,22 @@ $releaseRoot = [System.IO.Path]::GetFullPath((Join-Path $projectRoot ('release\'
 $portableRoot = [System.IO.Path]::GetFullPath((Join-Path $releaseRoot 'portable'))
 $qaRoot = [System.IO.Path]::GetFullPath((Join-Path $projectRoot ('qa\installer\'+$Edition)))
 $version = '3.0.3'
+if ($ApprovedPetExePath -or $ApprovedPetExeSha256) {
+    if ($Edition -ne 'Pet' -or !$ApprovedPetExePath -or $ApprovedPetExeSha256 -notmatch '^[a-fA-F0-9]{64}$') {
+        throw 'Reusing an approved app build requires the Pet edition, an executable path and its SHA256.'
+    }
+    $approved = Get-Item -LiteralPath $ApprovedPetExePath
+    $ApprovedPetExePath = $approved.FullName
+    foreach ($output in @($releaseRoot, $qaRoot)) {
+        if ($ApprovedPetExePath.StartsWith($output.TrimEnd('\')+'\',[StringComparison]::OrdinalIgnoreCase)) {
+            throw 'Approved executable must be outside directories cleared during packaging.'
+        }
+    }
+    if ($approved.PSIsContainer -or $approved.VersionInfo.FileVersion -ne "$version.0" -or
+        (Get-FileHash -LiteralPath $ApprovedPetExePath).Hash -ne $ApprovedPetExeSha256) {
+        throw 'Approved executable version or SHA256 does not match.'
+    }
+}
 $compilerCandidates = @(
     'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe',
     'C:\Windows\Microsoft.NET\Framework\v4.0.30319\csc.exe'
@@ -182,9 +200,16 @@ foreach($season in @('heritage','spring','summer','autumn','winter')) { $mainArg
 if ($Edition -eq 'Standard') { $mainArguments += '/define:NO_DESKTOP_PET' }
 $mainArguments += @("/resource:$projectRoot\assets\v3-dragon.png,CodexAccountDock.Dragon.png","/resource:$projectRoot\assets\v3-wordmark.png,CodexAccountDock.V3Wordmark.png")
 $mainArguments += @("$projectRoot\WorkspaceTools.cs", "/reference:C:\Windows\Microsoft.NET\Framework64\v4.0.30319\Microsoft.VisualBasic.dll")
-& $compiler $mainArguments
-if ($LASTEXITCODE -ne 0) {
-    throw "Application build failed with exit code $LASTEXITCODE"
+if ($ApprovedPetExePath) {
+    Copy-Item -LiteralPath $ApprovedPetExePath -Destination $mainExe
+    if ((Get-FileHash -LiteralPath $mainExe).Hash -ne $ApprovedPetExeSha256) {
+        throw 'Approved program hash changed during packaging.'
+    }
+} else {
+    & $compiler $mainArguments
+    if ($LASTEXITCODE -ne 0) {
+        throw "Application build failed with exit code $LASTEXITCODE"
+    }
 }
 
 Copy-Item -LiteralPath (Join-Path $projectRoot 'LICENSE') -Destination (Join-Path $portableRoot 'LICENSE')

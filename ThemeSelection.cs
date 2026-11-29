@@ -133,41 +133,79 @@ namespace CodexAccountDock
                 using(SolidBrush veil=new SolidBrush(Color.FromArgb(42,ThemeVisual.Current.PanelBottom)))e.Graphics.FillRectangle(veil,ClientRectangle);
             }
         }
-        private sealed class ThemeTile : Control
+        internal sealed class ThemeTile : Control
         {
             private readonly string id;
-            private readonly Bitmap art;
+            private readonly bool compact;
+            private Bitmap art;
+            private string artKey;
             private bool hover;
-            public ThemeTile(string id)
+            public ThemeTile(string id,bool compact=false)
             {
-                this.id=id; DoubleBuffered=true; Cursor=Cursors.Hand; TabStop=true;
-                SetStyle(ControlStyles.SupportsTransparentBackColor,true);BackColor=Color.Transparent;
+                this.id=id; this.compact=compact; DoubleBuffered=true; Cursor=Cursors.Hand; TabStop=true;
+                if(!compact){SetStyle(ControlStyles.SupportsTransparentBackColor,true);BackColor=Color.Transparent;}
                 AccessibleName=id=="custom" ? "自选光影" : ThemeArt.Name(id);
-                if(id!="custom") art=ThemeArt.Render(id,new Size(460,416));
+                AccessibleRole=AccessibleRole.PushButton;
+            }
+            private void EnsureArt()
+            {
+                string poster=id=="custom"?DynamicBackground.PosterPath:null;
+                string key=poster==null?id:poster+"|"+File.GetLastWriteTimeUtc(poster).Ticks;
+                if(art!=null && artKey==key)return;
+                Bitmap next;
+                if(id!="custom") next=ThemeArt.Render(id,new Size(460,416));
                 else
                 {
-                    try { using(Image src=Image.FromFile(DynamicBackground.PosterPath)) art=new Bitmap(src,new Size(460,416)); }
-                    catch { using(Stream stream=typeof(ThemeSelection).Assembly.GetManifestResourceStream("CodexAccountDock.Background.jpg")) using(Image src=Image.FromStream(stream)) art=new Bitmap(src,new Size(460,416)); }
+                    try { using(Image src=Image.FromFile(poster)) next=compact?new Bitmap(src):new Bitmap(src,new Size(460,416)); }
+                    catch { using(Stream stream=typeof(ThemeSelection).Assembly.GetManifestResourceStream("CodexAccountDock.Background.jpg")) using(Image src=Image.FromStream(stream)) next=compact?new Bitmap(src):new Bitmap(src,new Size(460,416)); }
                 }
+                if(art!=null)art.Dispose();
+                art=next; artKey=key;
             }
+            protected override void OnPaintBackground(PaintEventArgs e)
+            {if(compact)PlanVisualPainting.PaintBackdrop(this,e.Graphics);else base.OnPaintBackground(e);}
             protected override void OnMouseEnter(EventArgs e) { hover=true; Invalidate(); base.OnMouseEnter(e); }
             protected override void OnMouseLeave(EventArgs e) { hover=false; Invalidate(); base.OnMouseLeave(e); }
+            protected override void OnGotFocus(EventArgs e) { Invalidate();base.OnGotFocus(e); }
+            protected override void OnLostFocus(EventArgs e) { Invalidate();base.OnLostFocus(e); }
             protected override void OnKeyDown(KeyEventArgs e) { if(e.KeyCode==Keys.Enter || e.KeyCode==Keys.Space) OnClick(EventArgs.Empty); base.OnKeyDown(e); }
             protected override void OnPaint(PaintEventArgs e)
             {
+                if(Width<8 || Height<8)return;
+                EnsureArt();
                 Graphics g=e.Graphics; g.SmoothingMode=SmoothingMode.AntiAlias;
                 Rectangle box=new Rectangle(2,2,Width-5,Height-5);
-                using(GraphicsPath path=GraphicsExtensions.CreateRoundedPath(box,18))
+                bool selected=id==Current;
+                using(GraphicsPath path=GraphicsExtensions.CreateRoundedPath(box,compact?13:18))
                 {
-                    var saved=g.Save(); g.SetClip(path); g.DrawImage(art,box);
-                    using(LinearGradientBrush shade=new LinearGradientBrush(box,Color.FromArgb(0,0,0,0),Color.FromArgb(225,ThemeVisual.Current.PanelBottom),90)) g.FillRectangle(shade,box);
+                    var saved=g.Save(); g.SetClip(path,CombineMode.Intersect);
+                    if(compact)
+                    {
+                        float scale=Math.Max(box.Width/(float)art.Width,box.Height/(float)art.Height);
+                        float w=art.Width*scale,h=art.Height*scale;
+                        g.InterpolationMode=InterpolationMode.HighQualityBicubic;
+                        g.DrawImage(art,new RectangleF(box.X+(box.Width-w)/2,box.Y+(box.Height-h)*(id=="custom"?.12f:.5f),w,h));
+                    }
+                    else g.DrawImage(art,box);
+                    using(LinearGradientBrush shade=new LinearGradientBrush(box,Color.Transparent,Color.FromArgb(compact?246:225,ThemeVisual.Current.PanelBottom),90)) g.FillRectangle(shade,box);
                     g.Restore(saved);
-                    using(Pen rim=new Pen(id==Current?ThemeVisual.Current.Rim:hover?Color.White:Color.FromArgb(95,255,255,255),id==Current?2:1)) g.DrawPath(rim,path);
+                    using(Pen rim=new Pen(selected?ThemeVisual.Current.Rim:hover||Focused?Color.White:Color.FromArgb(145,255,255,255),selected?2:1)) g.DrawPath(rim,path);
+                }
+                if(compact)
+                {
+                    AppTypography.Draw(g,AccessibleName,17,FontStyle.Bold,new Rectangle(12,box.Bottom-29,Width-24,25),Color.White,StringAlignment.Near,true,"华文楷体");
+                    if(selected)
+                    {
+                        var dot=new Rectangle(box.Right-23,box.Top+7,16,16);
+                        using(var fill=new SolidBrush(ThemeVisual.Current.PanelBottom))g.FillEllipse(fill,dot);
+                        using(var pen=new Pen(Color.White,1.6f))g.DrawLines(pen,new[]{new Point(dot.X+4,dot.Y+8),new Point(dot.X+7,dot.Y+11),new Point(dot.X+12,dot.Y+5)});
+                    }
+                    return;
                 }
                 using(Font f=Palette.DisplayFont(18)) TextRenderer.DrawText(g,AccessibleName,f,new Rectangle(16,127,Width-30,34),Color.White,TextFormatFlags.NoPadding|TextFormatFlags.EndEllipsis);
                 using(Font f=Palette.Font(12,false)) TextRenderer.DrawText(g,id==Current?"● 正在使用":id=="custom"?"你的背景，自动配色":"点击应用这一季的光",f,new Rectangle(17,170,Width-30,24),Color.FromArgb(235,238,244),TextFormatFlags.NoPadding);
             }
-            protected override void Dispose(bool disposing) { if(disposing) art.Dispose(); base.Dispose(disposing); }
+            protected override void Dispose(bool disposing) { if(disposing && art!=null) art.Dispose(); base.Dispose(disposing); }
         }
     }
 }
