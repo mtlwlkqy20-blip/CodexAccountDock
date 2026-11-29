@@ -210,7 +210,7 @@ namespace CodexAccountDock
             int inset=Width<65?3:8;
             Rectangle textBox = new Rectangle(box.X + inset, box.Y, Math.Max(1, box.Width - inset*2), box.Height);
             if(string.IsNullOrEmpty(ChineseFontFamily))PlanVisualPainting.DrawText(g,Text,Font,textBox,textColor,StringAlignment.Center,false);
-            else AppTypography.Draw(g,Text,Font.SizeInPoints*g.DpiY/72f,Font.Style,textBox,textColor,StringAlignment.Center,false,ChineseFontFamily);
+            else AppTypography.Draw(g,Text,Font.Unit==GraphicsUnit.Pixel?Font.Size:Font.SizeInPoints*g.DpiY/72f,Font.Style,textBox,textColor,StringAlignment.Center,false,ChineseFontFamily);
         }
 
         protected override void Dispose(bool disposing)

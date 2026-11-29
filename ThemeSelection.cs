@@ -140,6 +140,7 @@ namespace CodexAccountDock
             private Bitmap art;
             private string artKey;
             private bool hover;
+            internal float CompactScale=1f;
             public ThemeTile(string id,bool compact=false)
             {
                 this.id=id; this.compact=compact; DoubleBuffered=true; Cursor=Cursors.Hand; TabStop=true;
@@ -193,7 +194,8 @@ namespace CodexAccountDock
                 }
                 if(compact)
                 {
-                    AppTypography.Draw(g,AccessibleName,17,FontStyle.Bold,new Rectangle(12,box.Bottom-29,Width-24,25),Color.White,StringAlignment.Near,true,"华文楷体");
+                    int inset=(int)Math.Round(12*CompactScale),labelHeight=(int)Math.Round(25*CompactScale);
+                    AppTypography.Draw(g,AccessibleName,17*CompactScale,FontStyle.Bold,new Rectangle(inset,box.Bottom-labelHeight-4,Width-2*inset,labelHeight),Color.White,StringAlignment.Near,true,"华文楷体");
                     if(selected)
                     {
                         var dot=new Rectangle(box.Right-23,box.Top+7,16,16);

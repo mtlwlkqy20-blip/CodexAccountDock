@@ -31,14 +31,14 @@ namespace CodexAccountDock
             return new Rectangle(x, y, width, height);
         }
 
-        internal static Rectangle SettingsBounds(Rectangle account, Rectangle area)
+        internal static Rectangle SettingsBounds(Rectangle account, Rectangle area, int dpi=96)
         {
             const int gap = 8;
             Size preferred = AppUpdates.UpdateWindow.PreferredWindowSize;
             int left = account.Left - area.Left - gap;
             int right = area.Right - account.Right - gap;
             int side = Math.Max(left, right);
-            int width = Math.Min(preferred.Width, area.Width);
+            int width = Math.Min((int)Math.Round(preferred.Width*Math.Max(96,dpi)/96d), area.Width);
             int height = Math.Min(account.Height, area.Height);
             bool dock = side >= Math.Min(560, width);
             if (dock) width = Math.Min(width, side);
@@ -95,7 +95,7 @@ namespace CodexAccountDock
             try
             {
                 Rectangle area = Screen.FromControl(owner).WorkingArea;
-                Rectangle target = active is AppUpdates.UpdateWindow ? SettingsBounds(owner.Bounds, area) : DockBounds(owner.Bounds, area);
+                Rectangle target = active is AppUpdates.UpdateWindow ? SettingsBounds(owner.Bounds, area, DpiSupport.DpiForWindow(owner.Handle)) : DockBounds(owner.Bounds, area);
                 if(active.Text=="错峰计划" && target.Width<500)
                 {
                     target.Width=Math.Min(500,area.Width);

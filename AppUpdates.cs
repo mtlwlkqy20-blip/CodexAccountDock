@@ -16,6 +16,15 @@ namespace CodexAccountDock
 {
     internal static class AppUpdates
     {
+        private static Font SettingsFont(float points)
+        {return new Font("华文楷体",points*96f/72f,FontStyle.Bold,GraphicsUnit.Pixel);}
+
+        private static float SettingsScale(Control control)
+        {var window=control.FindForm() as UpdateWindow;return window==null?1f:window.LayoutScale;}
+
+        private static int ScalePixels(int pixels,float scale)
+        {return (int)Math.Round(pixels*scale);}
+
         internal const string Repository="https://github.com/mtlwlkqy20-blip/CodexAccountDock";
         private const string Endpoint="https://api.github.com/repos/mtlwlkqy20-blip/CodexAccountDock/releases/latest";
         internal static readonly Version Current=typeof(AppUpdates).Assembly.GetName().Version;
@@ -183,7 +192,7 @@ namespace CodexAccountDock
             protected override void OnPaintBackground(PaintEventArgs e){PlanVisualPainting.PaintBackdrop(this,e.Graphics);}
             protected override void OnPaint(PaintEventArgs e)
             {
-                float size=Font.SizeInPoints*e.Graphics.DpiY/72f;
+                float size=Font.Size;
                 AppTypography.Draw(e.Graphics,Text,size,FontStyle.Bold,ClientRectangle,ForeColor,StringAlignment.Near,true,"华文楷体");
             }
         }
@@ -200,9 +209,9 @@ namespace CodexAccountDock
         }
         private sealed class SettingsReading:LibraryGlass
         {
-            internal SettingsReading(){Font=new Font("华文楷体",13,FontStyle.Bold);}
+            internal SettingsReading(){Font=SettingsFont(13);}
             private readonly List<string> lines=new List<string>();
-            private string cachedText;private int cachedWidth;
+            private string cachedText;private int cachedWidth;private float cachedPixels;
             protected override void OnPaintBackground(PaintEventArgs e)
             {
                 var g=e.Graphics;PlanVisualPainting.PaintBackdrop(this,g);
@@ -211,9 +220,11 @@ namespace CodexAccountDock
             protected override void OnPaint(PaintEventArgs e)
             {
                 var g=e.Graphics;
-                int width=Math.Max(1,Width-52);
-                float pixels=Font.SizeInPoints*g.DpiY/72f;
-                if(cachedText!=Text || cachedWidth!=width) {
+                float scale=SettingsScale(this);
+                int left=ScalePixels(24,scale),top=ScalePixels(14,scale);
+                int width=Math.Max(1,Width-ScalePixels(52,scale));
+                float pixels=Font.Size;
+                if(cachedText!=Text || cachedWidth!=width || cachedPixels!=pixels) {
                     lines.Clear();
                     using(var cn=new Font("华文楷体",pixels,FontStyle.Bold,GraphicsUnit.Pixel))
                     using(var latin=new Font(AppTypography.LatinFamily,pixels,FontStyle.Bold,GraphicsUnit.Pixel))
@@ -228,13 +239,13 @@ namespace CodexAccountDock
                             lines.Add(line);
                         }
                     }
-                    cachedText=Text;cachedWidth=width;
+                    cachedText=Text;cachedWidth=width;cachedPixels=pixels;
                 }
-                int pitch=(int)Math.Ceiling(pixels*1.7f);maximum=Math.Max(0,lines.Count*pitch+28-Height);scroll=Math.Min(scroll,maximum);
-                var state=g.Save();g.SetClip(new Rectangle(24,14,width,Math.Max(1,Height-28)),System.Drawing.Drawing2D.CombineMode.Intersect);
+                int pitch=(int)Math.Ceiling(pixels*1.7f);maximum=Math.Max(0,lines.Count*pitch+2*top-Height);scroll=Math.Min(scroll,maximum);
+                var state=g.Save();g.SetClip(new Rectangle(left,top,width,Math.Max(1,Height-2*top)),System.Drawing.Drawing2D.CombineMode.Intersect);
                 for(int i=0;i<lines.Count;i++) {
-                    float y=14+i*pitch-scroll;if(y+pitch<14 || y>Height-14)continue;
-                    AppTypography.Draw(g,lines[i],pixels,FontStyle.Bold,new RectangleF(24,y,width,pitch),Color.White,StringAlignment.Near,false,"华文楷体");
+                    float y=top+i*pitch-scroll;if(y+pitch<top || y>Height-top)continue;
+                    AppTypography.Draw(g,lines[i],pixels,FontStyle.Bold,new RectangleF(left,y,width,pitch),Color.White,StringAlignment.Near,false,"华文楷体");
                 }
                 g.Restore(state);Bar(g);
             }
@@ -254,12 +265,15 @@ namespace CodexAccountDock
             protected override void OnPaint(PaintEventArgs e)
             {
                 var g=e.Graphics;g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-                AppTypography.Draw(g,Title,19,FontStyle.Bold,new Rectangle(22,12,Math.Max(1,Width-123),28),Color.White,StringAlignment.Near,true,"华文楷体");
-                AppTypography.Draw(g,Detail,15,FontStyle.Bold,new Rectangle(22,42,Math.Max(1,Width-123),23),Color.FromArgb(225,Color.White),StringAlignment.Near,true,"华文楷体");
-                var track=new Rectangle(Width-76,Height/2-14,54,28);
+                float scale=SettingsScale(this);
+                int left=ScalePixels(22,scale),textWidth=Math.Max(1,Width-ScalePixels(123,scale));
+                AppTypography.Draw(g,Title,19*scale,FontStyle.Bold,new Rectangle(left,ScalePixels(12,scale),textWidth,ScalePixels(28,scale)),Color.White,StringAlignment.Near,true,"华文楷体");
+                AppTypography.Draw(g,Detail,15*scale,FontStyle.Bold,new Rectangle(left,ScalePixels(42,scale),textWidth,ScalePixels(23,scale)),Color.FromArgb(225,Color.White),StringAlignment.Near,true,"华文楷体");
+                var track=new Rectangle(Width-ScalePixels(76,scale),Height/2-ScalePixels(14,scale),ScalePixels(54,scale),ScalePixels(28,scale));
                 Color active=ThemeVisual.Blend(ThemeVisual.Current.ButtonBottom,ThemeVisual.Current.Accent,.27f);
-                using(var path=GraphicsExtensions.CreateRoundedPath(track,14))using(var fill=new SolidBrush(Checked?active:Color.FromArgb(150,ThemeVisual.Current.PanelBottom)))using(var edge=new Pen(Color.FromArgb(140,ThemeVisual.Current.Rim),1)){g.FillPath(fill,path);g.DrawPath(edge,path);}
-                using(var fill=new SolidBrush(Color.FromArgb(Enabled?255:140,Color.White)))g.FillEllipse(fill,track.X+(Checked?29:3),track.Y+3,22,22);
+                using(var path=GraphicsExtensions.CreateRoundedPath(track,track.Height/2))using(var fill=new SolidBrush(Checked?active:Color.FromArgb(150,ThemeVisual.Current.PanelBottom)))using(var edge=new Pen(Color.FromArgb(140,ThemeVisual.Current.Rim),1)){g.FillPath(fill,path);g.DrawPath(edge,path);}
+                int inset=ScalePixels(3,scale),knob=track.Height-2*inset;
+                using(var fill=new SolidBrush(Color.FromArgb(Enabled?255:140,Color.White)))g.FillEllipse(fill,Checked?track.Right-inset-knob:track.Left+inset,track.Y+inset,knob,knob);
                 if(Focused)ControlPaint.DrawFocusRectangle(g,new Rectangle(6,6,Width-12,Height-12));
             }
         }
@@ -271,11 +285,14 @@ namespace CodexAccountDock
             private readonly UpdateProgress progress=new UpdateProgress();
             private readonly Button check,download,install;
             private Release release;private string ready;private CancellationTokenSource operation;private bool busy;
-            private static Font SettingsFont(float points){return new Font("华文楷体",points,FontStyle.Bold);}
             private static Button MakeButton(string text){return new PlanGlassButton {ChineseFontFamily="华文楷体",Text=text,Radius=16,Font=SettingsFont(13),Margin=new Padding(5,7,5,7)};}
             private readonly Panel content=new SettingsPane {Dock=DockStyle.Fill};
             private Bitmap backdrop;
             private string backdropKey;
+            private Control settingsLayout;
+            private readonly List<Action<float>> rescale=new List<Action<float>>();
+            private readonly Dictionary<Control,Font> scaledFonts=new Dictionary<Control,Font>();
+            internal float LayoutScale {get;private set;}
             private readonly List<Control> pages=new List<Control>();
             private readonly List<PlanGlassButton> tabs=new List<PlanGlassButton>();
             private readonly AccountPopup owner;
@@ -305,13 +322,16 @@ namespace CodexAccountDock
                         frame.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
                         if(content.Parent!=null && size.Width>40)
                         {
-                            ReferenceGlass.DrawOverview(frame,new Rectangle(17,17,size.Width-35,size.Height-35),false,true);
+                            int inset=ScalePixels(17,LayoutScale),textInset=2*inset;
+                            int footerY=size.Height-ScalePixels(51,LayoutScale);
+                            if(size.Width>2*inset && size.Height>2*inset)
+                                ReferenceGlass.DrawOverview(frame,new Rectangle(inset,inset,size.Width-2*inset-1,size.Height-2*inset-1),false,true);
                             using(var divider=new Pen(Color.FromArgb(106,ThemeVisual.Current.Rim)))
                             {
-                                frame.DrawLine(divider,34,point.Y+2,size.Width-35,point.Y+2);
-                                frame.DrawLine(divider,34,size.Height-51,size.Width-35,size.Height-51);
+                                frame.DrawLine(divider,textInset,point.Y+2,size.Width-textInset-1,point.Y+2);
+                                frame.DrawLine(divider,textInset,footerY,size.Width-textInset-1,footerY);
                             }
-                            AppTypography.Draw(frame,notice,15,FontStyle.Bold,new Rectangle(34,size.Height-48,size.Width-68,25),Color.White,StringAlignment.Near,true,"华文楷体");
+                            AppTypography.Draw(frame,notice,15*LayoutScale,FontStyle.Bold,new Rectangle(textInset,footerY+3,size.Width-2*textInset,ScalePixels(25,LayoutScale)),Color.White,StringAlignment.Near,true,"华文楷体");
                         }
                     }
                     backdropKey=key;
@@ -322,8 +342,13 @@ namespace CodexAccountDock
             internal override void RefreshGlass(){backdropKey=null;base.RefreshGlass();}
             protected override void Dispose(bool disposing)
             {
-                if(disposing && backdrop!=null){backdrop.Dispose();backdrop=null;}
                 base.Dispose(disposing);
+                if(disposing)
+                {
+                    if(backdrop!=null){backdrop.Dispose();backdrop=null;}
+                    foreach(Font font in scaledFonts.Values)font.Dispose();
+                    scaledFonts.Clear();
+                }
             }
             private static SettingsLabel Caption(string text,int size)
             {return new SettingsLabel {Text=text,Font=SettingsFont(size),ForeColor=HeadingInk,Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleLeft};}
@@ -341,7 +366,8 @@ namespace CodexAccountDock
             }
             internal UpdateWindow(AccountPopup host=null)
             {
-                owner=host;Text="软件设置";Size=PreferredWindowSize;MinimumSize=new Size(460,620);Padding=new Padding(24,18,24,18);
+                owner=host;Text="软件设置";AutoScaleMode=AutoScaleMode.None;LayoutScale=1;
+                Size=PreferredWindowSize;MinimumSize=new Size(460,620);Padding=new Padding(24,18,24,18);
                 var layout=Page(55,50,0,35);
                 var heading=new SettingsGrid {Dock=DockStyle.Fill,ColumnCount=2};
                 heading.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));heading.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,48));
@@ -356,7 +382,7 @@ namespace CodexAccountDock
                     tab.Click+=delegate {SelectPage(pageIndex);};tabs.Add(tab);navigation.Controls.Add(tab,index++,0);
                 }
                 layout.Controls.Add(navigation,0,1);layout.Controls.Add(content,0,2);
-                var general=Page(38,88,88,58,134,0,36,110,56);
+                var general=Page(38,88,88,58,134,22,36,110,56,0);
                 general.Controls.Add(Caption("启动与更新提醒",17),0,0);
                 general.Controls.Add(Toggle("登录 Windows 时启动","启动后驻留系统托盘",owner!=null && owner.SettingsContext!=null && owner.SettingsContext.StartWithWindows,delegate(bool value){owner.SettingsContext.SetStartup(value);if(owner.SettingsContext.StartWithWindows!=value)throw new IOException("开机启动设置未生效");},owner!=null && owner.SettingsContext!=null),0,1);
                 general.Controls.Add(Toggle("自动检查新版本","只检查与提醒，下载由你开始",Automatic,delegate(bool value){Automatic=value;},true),0,2);
@@ -393,7 +419,10 @@ namespace CodexAccountDock
                     content.Controls.Add(page);
                 }
                 content.ClientSizeChanged+=delegate {FitPages();};
-                Controls.Add(layout);SelectPage(0);
+                settingsLayout=layout;
+                RegisterLayout(this);
+                RegisterChildren(layout);
+                Controls.Add(layout);ApplyResponsiveLayout();SelectPage(0);
                 download.Enabled=install.Enabled=false;
                 check.Click+=async delegate {await CheckNow();};download.Click+=async delegate {if(busy){if(operation!=null)operation.Cancel();return;}await DownloadNow();};install.Click+=async delegate {await InstallNow();};
                 FormClosing+=delegate {if(operation!=null)operation.Cancel();};
@@ -467,9 +496,65 @@ namespace CodexAccountDock
             {
                 for(int i=0;i<pages.Count;i++)
                 {
-                    int height=Math.Max(i==0?618:430,content.ClientSize.Height);
+                    int height=Math.Max(ScalePixels(i==0?640:430,LayoutScale),content.ClientSize.Height);
                     if(pages[i].Height!=height)pages[i].Height=height;
                 }
+            }
+            private void RegisterChildren(Control control)
+            {
+                RegisterLayout(control);
+                foreach(Control child in control.Controls)RegisterChildren(child);
+            }
+            private static Padding ScaledPadding(Padding padding,float scale)
+            {
+                return new Padding(ScalePixels(padding.Left,scale),ScalePixels(padding.Top,scale),
+                    ScalePixels(padding.Right,scale),ScalePixels(padding.Bottom,scale));
+            }
+            private void RegisterLayout(Control control)
+            {
+                Padding padding=control.Padding,margin=control.Margin;
+                rescale.Add(scale=>{control.Padding=ScaledPadding(padding,scale);control.Margin=ScaledPadding(margin,scale);});
+                var table=control as SettingsGrid;
+                if(table!=null)
+                {
+                    foreach(RowStyle row in table.RowStyles)if(row.SizeType==SizeType.Absolute)
+                    {float height=row.Height;rescale.Add(scale=>row.Height=(float)Math.Round(height*scale));}
+                    foreach(ColumnStyle column in table.ColumnStyles)if(column.SizeType==SizeType.Absolute)
+                    {float width=column.Width;rescale.Add(scale=>column.Width=(float)Math.Round(width*scale));}
+                }
+                if(control is SettingsLabel || control is SettingsReading || control is PlanGlassButton)
+                {
+                    Font original=control.Font;
+                    scaledFonts.Add(control,original);
+                    float pixels=original.Size;
+                    rescale.Add(scale=>{
+                        var font=new Font("华文楷体",pixels*scale,FontStyle.Bold,GraphicsUnit.Pixel);
+                        control.Font=font;
+                        scaledFonts[control].Dispose();
+                        scaledFonts[control]=font;
+                    });
+                }
+                var tile=control as ThemeSelection.ThemeTile;
+                if(tile!=null)rescale.Add(scale=>tile.CompactScale=scale);
+            }
+            protected override void OnClientSizeChanged(EventArgs e)
+            {
+                base.OnClientSizeChanged(e);
+                ApplyResponsiveLayout();
+            }
+            private void ApplyResponsiveLayout()
+            {
+                if(settingsLayout==null || Disposing || IsDisposed)return;
+                // Scale the whole layout from available pixels. Cap the scale by
+                // the space needed for the longest page before resorting to scrolling.
+                float fit=Math.Min(ClientSize.Width/640f,ClientSize.Height/835f);
+                float next=Math.Max(.8f,Math.Min(2f,(float)Math.Floor(fit*20f)/20f));
+                if(Math.Abs(next-LayoutScale)<.01f)return;
+                LayoutScale=next;
+                SuspendLayout();settingsLayout.SuspendLayout();
+                try {foreach(Action<float> apply in rescale)apply(next);}
+                finally {settingsLayout.ResumeLayout(true);ResumeLayout(true);}
+                FitPages();backdropKey=null;Invalidate(true);
             }
             private async Task CheckNow()
             {
