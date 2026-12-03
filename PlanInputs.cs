@@ -125,14 +125,49 @@ namespace CodexAccountDock
         private static extern bool GetComboBoxInfo(IntPtr combo, ref ComboInfo info);
         [System.Runtime.InteropServices.DllImport("user32.dll")]
         private static extern bool ShowScrollBar(IntPtr window, int bar, bool show);
+        private sealed class TimeListWheel : NativeWindow {
+            [System.Runtime.InteropServices.DllImport("user32.dll")]
+            internal static extern IntPtr SendMessage(IntPtr h,int msg,IntPtr w,IntPtr l);
+            [System.Runtime.InteropServices.DllImport("user32.dll")]
+            private static extern bool GetClientRect(IntPtr h,out RectangleBounds bounds);
+            [System.Runtime.InteropServices.DllImport("gdi32.dll")]
+            private static extern IntPtr CreateRectRgn(int x,int y,int right,int bottom);
+            [System.Runtime.InteropServices.DllImport("user32.dll")]
+            private static extern int SetWindowRgn(IntPtr h,IntPtr region,bool redraw);
+            [System.Runtime.InteropServices.DllImport("gdi32.dll")]
+            private static extern bool DeleteObject(IntPtr obj);
+            private struct RectangleBounds {public int Left,Top,Right,Bottom;}
+            internal TimeListWheel(IntPtr handle){AssignHandle(handle);}
+            internal void ClipList(int fieldWidth){
+                RectangleBounds client;
+                if(!GetClientRect(Handle,out client) || client.Right<=0 || client.Bottom<=0)return;
+                IntPtr region=CreateRectRgn(0,0,fieldWidth,client.Bottom+2);
+                if(SetWindowRgn(Handle,region,true)==0)DeleteObject(region);
+            }
+            protected override void WndProc(ref Message m){
+                if(m.Msg==0x020A){
+                    int delta=(short)(m.WParam.ToInt64()>>16);
+                    int top=SendMessage(Handle,0x018E,IntPtr.Zero,IntPtr.Zero).ToInt32();
+                    int next=Math.Max(0,Math.Min(SendMessage(Handle,0x018B,IntPtr.Zero,IntPtr.Zero).ToInt32()-1,top-Math.Sign(delta)*3));
+                    SendMessage(Handle,0x0197,(IntPtr)next,IntPtr.Zero);
+                    return;
+                }
+                base.WndProc(ref m);
+            }
+        }
+        private struct NativeBounds {public int Left,Top,Right,Bottom;}
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern int GetWindowRgnBox(IntPtr handle,out NativeBounds bounds);
         private static void HideListBar(ComboBox combo)
         {
             if (combo.IsDisposed || !combo.DroppedDown) return;
             var info = new ComboInfo { Size = System.Runtime.InteropServices.Marshal.SizeOf(typeof(ComboInfo)) };
-            if (GetComboBoxInfo(combo.Handle,ref info)) ShowScrollBar(info.List,1,false);
+            if (GetComboBoxInfo(combo.Handle,ref info)) { if(combo.Tag==null)combo.Tag=new TimeListWheel(info.List); ((TimeListWheel)combo.Tag).ClipList(combo.Width); }
         }
         private static ComboBox TimeList(int count,int selected,int x){
             var list=new ComboBox {DropDownStyle=ComboBoxStyle.DropDownList,Left=x,Width=61,Font=SystemFonts.MessageBoxFont,FlatStyle=FlatStyle.Flat,BackColor=ThemeVisual.Current.PanelBottom,ForeColor=Color.White};
+            list.SizeChanged += delegate { list.DropDownWidth=list.Width+SystemInformation.VerticalScrollBarWidth+2; };
+            list.DropDownWidth=list.Width+SystemInformation.VerticalScrollBarWidth+2;
             for(int i=0;i<count;i++)list.Items.Add(i.ToString("00"));
             list.DropDown += delegate { list.BeginInvoke((Action)delegate { HideListBar(list); }); };
             list.SelectedIndex=selected;return list;
@@ -144,10 +179,22 @@ namespace CodexAccountDock
                     Value=DateTime.Today.AddHours(10).AddMinutes(37);
                     var popup=OpenPicker();
                     var panel=((ToolStripControlHost)popup.Items[0]).Control;
-                    var selector=(Button)panel.Controls[1];selector.PerformClick();Application.DoEvents();
-                    var menu=(ToolStripDropDown)selector.Tag;
-                    var grid=(TableLayoutPanel)((ToolStripControlHost)menu.Items[0]).Control;
-                    ((Button)grid.GetControlFromPosition(target%10,target/10)).PerformClick();
+                    foreach(int index in new[]{0,1}){
+                        var selector=(ComboBox)panel.Controls[index];
+                        selector.DroppedDown=true;
+                        Application.DoEvents();
+                        var wheel=(TimeListWheel)selector.Tag;
+                        for(int i=0;i<20;i++)
+                            TimeListWheel.SendMessage(wheel.Handle,0x020A,(IntPtr)(120<<16),IntPtr.Zero);
+                        if(TimeListWheel.SendMessage(wheel.Handle,0x018E,IntPtr.Zero,IntPtr.Zero)!=IntPtr.Zero)
+                            throw new InvalidOperationException("Cannot scroll to 00");
+                        selector.SelectedIndex=index==0?23:target;
+                        Application.DoEvents();
+                        NativeBounds bounds;
+                        if(GetWindowRgnBox(wheel.Handle,out bounds)!=2 || bounds.Right-bounds.Left!=selector.Width)
+                            throw new InvalidOperationException("Visible scrollbar");
+                        selector.DroppedDown=false;
+                    }
                     ((Button)panel.Controls[2]).PerformClick();Application.DoEvents();
                     if(Value.Minute!=target)throw new InvalidOperationException("minute choice "+target);
                 }
@@ -160,29 +207,13 @@ namespace CodexAccountDock
             var panel=new Panel {Size=new Size(326,48),BackColor=ThemeVisual.Current.PanelBottom};
             activePicker=popup;
             var hour=TimeList(24,value.Hour,10);
-            int selectedMinute=value.Minute;
-            var minute=new PlanGlassButton {Left=83,Width=61,Height=30,Text=selectedMinute.ToString("00")+" ▾"};
-            var grid=new TableLayoutPanel {Size=new Size(300,216),ColumnCount=10,RowCount=6,Margin=Padding.Empty,Padding=Padding.Empty,BackColor=ThemeVisual.Current.PanelBottom};
-            for(int i=0;i<10;i++)grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,10));
-            for(int i=0;i<6;i++)grid.RowStyles.Add(new RowStyle(SizeType.Percent,100f/6));
-            var minutesMenu=new ToolStripDropDown {Padding=Padding.Empty,DropShadowEnabled=false};
-            minutesMenu.Items.Add(new ToolStripControlHost(grid){Margin=Padding.Empty,Padding=Padding.Empty,AutoSize=false,Size=grid.Size});
-            for(int i=0;i<60;i++){
-                int number=i;
-                var choice=new Button {Text=i.ToString("00"),Dock=DockStyle.Fill,Margin=Padding.Empty,FlatStyle=FlatStyle.Flat,ForeColor=Color.White,BackColor=ThemeVisual.Current.PanelBottom};
-                choice.FlatAppearance.BorderSize=0;
-                choice.Click+=delegate {selectedMinute=number;minute.Text=number.ToString("00")+" ▾";minutesMenu.Close();minute.Focus();};
-                grid.Controls.Add(choice,i%10,i/10);
-            }
-            minute.Tag=minutesMenu;
-            minute.Click+=delegate {minutesMenu.Show(minute,new Point(0,minute.Height));grid.GetControlFromPosition(selectedMinute%10,selectedMinute/10).Focus();};
-            popup.Closed+=delegate {minutesMenu.Dispose();};
+            var minute=TimeList(60,value.Minute,83);
             var apply=new PlanGlassButton {Text="确定",Left=158,Width=80,Height=32,UsePanelBackground=true,Emphasized=true,Radius=9};
             var cancel=new PlanGlassButton{Text="取消",Left=246,Width=70,Height=32,UsePanelBackground=true,Radius=9};cancel.Click+=delegate{popup.Close();};
             panel.Controls.AddRange(new Control[]{hour,minute,apply,cancel});
             foreach(Control item in panel.Controls)item.Top=(panel.Height-item.Height)/2;
             popup.Items.Add(new ToolStripControlHost(panel){AutoSize=false,Size=panel.Size,Margin=Padding.Empty,Padding=Padding.Empty});
-            apply.Click+=delegate{Value=value.Date.AddHours(hour.SelectedIndex).AddMinutes(selectedMinute);if(!popup.IsDisposed)popup.Close();};
+            apply.Click+=delegate{Value=value.Date.AddHours(hour.SelectedIndex).AddMinutes(minute.SelectedIndex);if(!popup.IsDisposed)popup.Close();};
             popup.Closed+=delegate{activePicker=null;if(IsHandleCreated && !IsDisposed)BeginInvoke((Action)delegate{popup.Dispose();});};
             popup.Show(this,new Point(0,Height+3));return popup;
         }
