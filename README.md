@@ -75,17 +75,17 @@ CodexAccountDock 将多账号切换、额度与订阅查询、本地会话和项
 
 ## 下载与安装
 
-v3.0.3 的 **软件设置** 集中管理开机自启、外观、检查更新和本机文件。设置窗与主界面等高，支持在外观页直接切换白龙、山河与四季主题。更新页显示 GitHub 正式版说明，支持下载、暂停、继续和校验后安装。开启自动检查后，启动时发现新版本会提醒，下载由用户开始。刷新时优先显示额度，重置卡、订阅和 Token 信息随后补齐。
+v3.0.4 的 **软件设置** 集中管理开机自启、外观、检查更新和本机文件。设置窗与主界面等高，支持在外观页直接切换白龙、山河与四季主题。更新页显示 GitHub 正式版说明，支持下载、暂停、继续和校验后安装。开启自动检查后，启动时发现新版本会提醒，下载由用户开始。刷新时优先显示额度，重置卡、订阅和 Token 信息随后补齐。
 
 > **历史安装器检测记录**
-> v3.0.0 的两个 `Setup.exe` 曾触发 Windows Defender 拦截，检测原因尚未确认。新版本的检查记录见[发行说明](https://github.com/mtlwlkqy20-blip/CodexAccountDock/releases/tag/v3.0.3)。
+> v3.0.0 的两个 `Setup.exe` 曾触发 Windows Defender 拦截，检测原因尚未确认。新版本的检查记录见[发行说明](https://github.com/mtlwlkqy20-blip/CodexAccountDock/releases/tag/v3.0.4)。
 
-打开 [V3.0.3 发行页](https://github.com/mtlwlkqy20-blip/CodexAccountDock/releases/tag/v3.0.3)，按是否需要桌宠入口选择版本。两个版本均包含上面的账号、查询、会话和项目功能。
+打开 [V3.0.4 发行页](https://github.com/mtlwlkqy20-blip/CodexAccountDock/releases/tag/v3.0.4)，按是否需要桌宠入口选择版本。两个版本均包含上面的账号、查询、会话和项目功能。
 
 | 版本 | 包含内容 | 安装器 | 便携版 |
 | --- | --- | --- | --- |
-| **Standard** | 完整账号与本地工具功能 | [Setup.exe](https://github.com/mtlwlkqy20-blip/CodexAccountDock/releases/download/v3.0.3/CodexAccountDock-v3.0.3-Standard-Setup.exe) | [portable.zip](https://github.com/mtlwlkqy20-blip/CodexAccountDock/releases/download/v3.0.3/CodexAccountDock-v3.0.3-Standard-portable.zip) |
-| **Pet** | 完整工具功能与内置白龙桌宠安装器 | [Setup.exe](https://github.com/mtlwlkqy20-blip/CodexAccountDock/releases/download/v3.0.3/CodexAccountDock-v3.0.3-Pet-Setup.exe) | [portable.zip](https://github.com/mtlwlkqy20-blip/CodexAccountDock/releases/download/v3.0.3/CodexAccountDock-v3.0.3-Pet-portable.zip) |
+| **Standard** | 完整账号与本地工具功能 | [Setup.exe](https://github.com/mtlwlkqy20-blip/CodexAccountDock/releases/download/v3.0.4/CodexAccountDock-v3.0.4-Standard-Setup.exe) | [portable.zip](https://github.com/mtlwlkqy20-blip/CodexAccountDock/releases/download/v3.0.4/CodexAccountDock-v3.0.4-Standard-portable.zip) |
+| **Pet** | 完整工具功能与内置白龙桌宠安装器 | [Setup.exe](https://github.com/mtlwlkqy20-blip/CodexAccountDock/releases/download/v3.0.4/CodexAccountDock-v3.0.4-Pet-Setup.exe) | [portable.zip](https://github.com/mtlwlkqy20-blip/CodexAccountDock/releases/download/v3.0.4/CodexAccountDock-v3.0.4-Pet-portable.zip) |
 
 Pet 版的安装版与便携版均包含白龙桌宠 1.9.0 轻量安装器，完整安装或解压后，点击 **Codex 桌宠 → 安装内置桌宠** 完成安装与自动关联。各文件的 SHA256 见发行页中的 `SHA256SUMS.txt`，可用于核对下载是否完整。
 

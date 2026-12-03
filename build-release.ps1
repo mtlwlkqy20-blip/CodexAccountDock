@@ -11,7 +11,7 @@ $projectRoot = [System.IO.Path]::GetFullPath((Split-Path -Parent $MyInvocation.M
 $releaseRoot = [System.IO.Path]::GetFullPath((Join-Path $projectRoot ('release\'+$Edition)))
 $portableRoot = [System.IO.Path]::GetFullPath((Join-Path $releaseRoot 'portable'))
 $qaRoot = [System.IO.Path]::GetFullPath((Join-Path $projectRoot ('qa\installer\'+$Edition)))
-$version = '3.0.3'
+$version = '3.0.4'
 if ($ApprovedPetExePath -or $ApprovedPetExeSha256) {
     if ($Edition -ne 'Pet' -or !$ApprovedPetExePath -or $ApprovedPetExeSha256 -notmatch '^[a-fA-F0-9]{64}$') {
         throw 'Reusing an approved app build requires the Pet edition, an executable path and its SHA256.'

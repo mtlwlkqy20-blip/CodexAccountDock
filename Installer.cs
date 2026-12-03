@@ -14,15 +14,15 @@ using Microsoft.Win32;
 [assembly: AssemblyProduct("Codex Account Dock")]
 [assembly: AssemblyCompany("Codex Account Dock contributors")]
 [assembly: AssemblyCopyright("MIT License")]
-[assembly: AssemblyVersion("3.0.3.0")]
-[assembly: AssemblyFileVersion("3.0.3.0")]
-[assembly: AssemblyInformationalVersion("3.0.3")]
+[assembly: AssemblyVersion("3.0.4.0")]
+[assembly: AssemblyFileVersion("3.0.4.0")]
+[assembly: AssemblyInformationalVersion("3.0.4")]
 
 namespace CodexAccountDock.Setup
 {
     internal static class Program
     {
-        internal const string ProductVersion = "3.0.3";
+        internal const string ProductVersion = "3.0.4";
         internal const string ProductExeName = "CodexAccountDock.exe";
         private const string PayloadResourceName = "CodexAccountDock.Payload.zip";
 

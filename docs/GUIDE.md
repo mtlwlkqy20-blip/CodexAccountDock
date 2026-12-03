@@ -1,6 +1,6 @@
 # CodexAccountDock 使用指南
 
-[返回项目首页](../README.md) · [下载 V3](https://github.com/mtlwlkqy20-blip/CodexAccountDock/releases/tag/v3.0.3)
+[返回项目首页](../README.md) · [下载 V3](https://github.com/mtlwlkqy20-blip/CodexAccountDock/releases/tag/v3.0.4)
 
 本指南对应 V3 公开版本。配图中的账号与内容均为示例，查询结果以实际账号及服务返回为准。
 
