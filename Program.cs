@@ -1273,7 +1273,7 @@ namespace CodexAccountDock
             var creditTargets=new HashSet<string>();
             try
             {
-            using(var quotaGate=new SemaphoreSlim(3))
+            using(var quotaGate=new SemaphoreSlim(8))
                 await Task.WhenAll(snapshot.Select(async delegate(AccountMeta meta) {
                     await quotaGate.WaitAsync();
                     try {
