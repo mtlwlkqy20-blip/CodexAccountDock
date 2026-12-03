@@ -33,6 +33,44 @@ namespace CodexAccountDock
                 finally{g.Restore(saved);}
             }
         }
+        internal const string EmojiFamily = "Segoe UI Emoji";
+        // Return UTF-16 ranges so RichEdit and the single-line preview use the same glyphs.
+        internal static IEnumerable<KeyValuePair<int,int>> EmojiRanges(string text)
+        {
+            for (int i=0; i<text.Length; )
+            {
+                int n = char.IsSurrogatePair(text,i) ? 2 : 1;
+                int code = n==2 ? char.ConvertToUtf32(text,i) : text[i];
+                int start = i; i += n;
+                if ((code >= 0x1f000 && code <= 0x1faff) || (code >= 0x2600 && code <= 0x27bf) ||
+                    code == 0x200d || code == 0xfe0f)
+                    yield return new KeyValuePair<int,int>(start,n);
+            }
+        }
+        internal static void DrawReply(Graphics g,string text,Font font,Rectangle box,Color color)
+        {
+            int x = box.Left, pos = 0;
+            using (var emoji = new Font(EmojiFamily,font.Size,FontStyle.Regular,font.Unit))
+            using (var cn = new Font(ChineseFamily,font.Size,font.Style,font.Unit))
+            using (var latin = new Font(LatinFamily,font.Size,font.Style,font.Unit))
+            {
+                TextFormatFlags flags = TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter;
+                Action<string,Font> draw = delegate(string value,Font face) {
+                    if (x >= box.Right || value.Length==0) return;
+                    int width = TextRenderer.MeasureText(g,value,face,new Size(int.MaxValue,box.Height),flags).Width;
+                    TextRenderer.DrawText(g,value,face,new Rectangle(x,box.Top,Math.Min(width,box.Right-x),box.Height),color,flags|TextFormatFlags.EndEllipsis);
+                    x += width;
+                };
+                Action<string> normal = delegate(string value) { foreach(var run in Runs(value)) draw(run.Value,run.Key ? cn : latin); };
+                foreach(var range in EmojiRanges(text))
+                {
+                    normal(text.Substring(pos,range.Key-pos));
+                    draw(text.Substring(range.Key,range.Value),emoji);
+                    pos=range.Key+range.Value;
+                }
+                normal(text.Substring(pos));
+            }
+        }
         private static float Ascent(Font f){return f.Size*f.FontFamily.GetCellAscent(f.Style)/f.FontFamily.GetEmHeight(f.Style);}
         private static float Descent(Font f){return f.Size*f.FontFamily.GetCellDescent(f.Style)/f.FontFamily.GetEmHeight(f.Style);}
         private static float Measure(Graphics g,string value,Font cn,Font latin,StringFormat format)
@@ -131,6 +169,19 @@ namespace CodexAccountDock
                 FormatText();
             });
         }
+        // The legacy RichEdit20W window cannot render supplementary-plane emoji reliably.
+        [DllImport("kernel32.dll", CharSet=CharSet.Unicode)]
+        private static extern IntPtr LoadLibrary(string name);
+        private static readonly IntPtr modernRichEdit = LoadLibrary("msftedit.dll");
+        internal bool ReplyGlyphs { get; set; }
+        protected override CreateParams CreateParams
+        {
+            get {
+                var cp = base.CreateParams;
+                if (ReplyGlyphs && modernRichEdit != IntPtr.Zero) cp.ClassName = "RICHEDIT50W";
+                return cp;
+            }
+        }
         private void FormatText()
         {
             if(chinese==null || latin==null || formatting || imeComposing || !IsHandleCreated)return;
@@ -140,6 +191,10 @@ namespace CodexAccountDock
                 SendMessage(Handle,WmSetRedraw,IntPtr.Zero,IntPtr.Zero);redrawSuspended=true;
                 int position=0;
                 foreach(KeyValuePair<bool,string> run in AppTypography.Runs(Text)){Select(position,run.Value.Length);SelectionFont=run.Key?chinese:latin;SelectionColor=ForeColor;position+=run.Value.Length;}
+                if (ReplyGlyphs)
+                    using (var emoji = new Font(AppTypography.EmojiFamily,latin.Size,FontStyle.Regular,latin.Unit))
+                        foreach (var range in AppTypography.EmojiRanges(Text))
+                        { Select(range.Key,range.Value); SelectionFont=emoji; }
                 Select(Math.Min(start,TextLength),Math.Min(length,Math.Max(0,TextLength-start)));
                 base.ClearUndo();formatPassCount++;
             }

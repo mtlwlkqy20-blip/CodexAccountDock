@@ -1287,14 +1287,15 @@ namespace CodexAccountDock
                     selectedDate = initial.Date;
                     visibleMonth = new DateTime(initial.Year, initial.Month, 1);
                     AutoScaleMode = AutoScaleMode.None;
-                    ClientSize = new Size(320, 310);
                     FormBorderStyle = FormBorderStyle.None;
+                    ClientSize = new Size(320, 310);
+                    BackColor = ThemeVisual.Current.PanelBottom;
                     StartPosition = FormStartPosition.Manual;
                     ShowInTaskbar = false;
                     KeyPreview = true;
                     DoubleBuffered = true;
                     TopMost = false;
-                    using (GraphicsPath path = GraphicsExtensions.CreateRoundedPath(ClientRectangle, 22)) Region = new Region(path);
+                    using (GraphicsPath path = GraphicsExtensions.CreateRoundedPath(new Rectangle(1,1,Width-3,Height-3), 22)) Region = new Region(path);
                 }
                 protected override void Dispose(bool disposing)
                 {
@@ -1303,10 +1304,12 @@ namespace CodexAccountDock
                 }
                 protected override void OnPaintBackground(PaintEventArgs e)
                 {
+                    e.Graphics.Clear(BackColor);
+                    e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
                     GlassBackdrop.DrawReferenceBackground(e.Graphics, ClientRectangle);
                     using (GraphicsPath path = GraphicsExtensions.CreateRoundedPath(new Rectangle(1, 1, Width - 3, Height - 3), 22))
                     using (SolidBrush fill = new SolidBrush(Color.FromArgb(238, ThemeVisual.Current.PanelBottom)))
-                    using (Pen rim = new Pen(Color.FromArgb(235, Color.White), 1.2f))
+                    using (Pen rim = new Pen(Color.FromArgb(235, ThemeVisual.Current.Rim), 1.2f) { Alignment=PenAlignment.Inset })
                     { e.Graphics.FillPath(fill, path); e.Graphics.DrawPath(rim, path); }
                 }
                 protected override void OnPaint(PaintEventArgs e)

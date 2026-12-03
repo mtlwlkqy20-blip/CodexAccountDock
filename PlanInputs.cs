@@ -113,10 +113,46 @@ namespace CodexAccountDock
             base.OnMouseDown(e);
             if(e.Button==MouseButtons.Left && e.X<Width-30)OpenPicker();
         }
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+        private struct ComboInfo
+        {
+            internal int Size;
+            internal Rectangle Item, Button;
+            internal int ButtonState;
+            internal IntPtr Combo, Edit, List;
+        }
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern bool GetComboBoxInfo(IntPtr combo, ref ComboInfo info);
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern bool ShowScrollBar(IntPtr window, int bar, bool show);
+        private static void HideListBar(ComboBox combo)
+        {
+            if (combo.IsDisposed || !combo.DroppedDown) return;
+            var info = new ComboInfo { Size = System.Runtime.InteropServices.Marshal.SizeOf(typeof(ComboInfo)) };
+            if (GetComboBoxInfo(combo.Handle,ref info)) ShowScrollBar(info.List,1,false);
+        }
         private static ComboBox TimeList(int count,int selected,int x){
             var list=new ComboBox {DropDownStyle=ComboBoxStyle.DropDownList,Left=x,Width=61,Font=SystemFonts.MessageBoxFont,FlatStyle=FlatStyle.Flat,BackColor=ThemeVisual.Current.PanelBottom,ForeColor=Color.White};
             for(int i=0;i<count;i++)list.Items.Add(i.ToString("00"));
+            list.DropDown += delegate { list.BeginInvoke((Action)delegate { HideListBar(list); }); };
             list.SelectedIndex=selected;return list;
+        }
+        internal void VerifyMinutePicker(){
+            using(var host=new Form()){
+                host.Controls.Add(this);host.Show();
+                foreach(int target in new[]{0,1,29,59}){
+                    Value=DateTime.Today.AddHours(10).AddMinutes(37);
+                    var popup=OpenPicker();
+                    var panel=((ToolStripControlHost)popup.Items[0]).Control;
+                    var selector=(Button)panel.Controls[1];selector.PerformClick();Application.DoEvents();
+                    var menu=(ToolStripDropDown)selector.Tag;
+                    var grid=(TableLayoutPanel)((ToolStripControlHost)menu.Items[0]).Control;
+                    ((Button)grid.GetControlFromPosition(target%10,target/10)).PerformClick();
+                    ((Button)panel.Controls[2]).PerformClick();Application.DoEvents();
+                    if(Value.Minute!=target)throw new InvalidOperationException("minute choice "+target);
+                }
+                host.Controls.Remove(this);
+            }
         }
         private ToolStripDropDown OpenPicker(){
             if(activePicker!=null&&!activePicker.IsDisposed){activePicker.Focus();return activePicker;}
@@ -124,13 +160,29 @@ namespace CodexAccountDock
             var panel=new Panel {Size=new Size(326,48),BackColor=ThemeVisual.Current.PanelBottom};
             activePicker=popup;
             var hour=TimeList(24,value.Hour,10);
-            var minute=TimeList(60,value.Minute,83);
+            int selectedMinute=value.Minute;
+            var minute=new PlanGlassButton {Left=83,Width=61,Height=30,Text=selectedMinute.ToString("00")+" ▾"};
+            var grid=new TableLayoutPanel {Size=new Size(300,216),ColumnCount=10,RowCount=6,Margin=Padding.Empty,Padding=Padding.Empty,BackColor=ThemeVisual.Current.PanelBottom};
+            for(int i=0;i<10;i++)grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,10));
+            for(int i=0;i<6;i++)grid.RowStyles.Add(new RowStyle(SizeType.Percent,100f/6));
+            var minutesMenu=new ToolStripDropDown {Padding=Padding.Empty,DropShadowEnabled=false};
+            minutesMenu.Items.Add(new ToolStripControlHost(grid){Margin=Padding.Empty,Padding=Padding.Empty,AutoSize=false,Size=grid.Size});
+            for(int i=0;i<60;i++){
+                int number=i;
+                var choice=new Button {Text=i.ToString("00"),Dock=DockStyle.Fill,Margin=Padding.Empty,FlatStyle=FlatStyle.Flat,ForeColor=Color.White,BackColor=ThemeVisual.Current.PanelBottom};
+                choice.FlatAppearance.BorderSize=0;
+                choice.Click+=delegate {selectedMinute=number;minute.Text=number.ToString("00")+" ▾";minutesMenu.Close();minute.Focus();};
+                grid.Controls.Add(choice,i%10,i/10);
+            }
+            minute.Tag=minutesMenu;
+            minute.Click+=delegate {minutesMenu.Show(minute,new Point(0,minute.Height));grid.GetControlFromPosition(selectedMinute%10,selectedMinute/10).Focus();};
+            popup.Closed+=delegate {minutesMenu.Dispose();};
             var apply=new PlanGlassButton {Text="确定",Left=158,Width=80,Height=32,UsePanelBackground=true,Emphasized=true,Radius=9};
             var cancel=new PlanGlassButton{Text="取消",Left=246,Width=70,Height=32,UsePanelBackground=true,Radius=9};cancel.Click+=delegate{popup.Close();};
             panel.Controls.AddRange(new Control[]{hour,minute,apply,cancel});
             foreach(Control item in panel.Controls)item.Top=(panel.Height-item.Height)/2;
             popup.Items.Add(new ToolStripControlHost(panel){AutoSize=false,Size=panel.Size,Margin=Padding.Empty,Padding=Padding.Empty});
-            apply.Click+=delegate{Value=value.Date.AddHours(hour.SelectedIndex).AddMinutes(minute.SelectedIndex);if(!popup.IsDisposed)popup.Close();};
+            apply.Click+=delegate{Value=value.Date.AddHours(hour.SelectedIndex).AddMinutes(selectedMinute);if(!popup.IsDisposed)popup.Close();};
             popup.Closed+=delegate{activePicker=null;if(IsHandleCreated && !IsDisposed)BeginInvoke((Action)delegate{popup.Dispose();});};
             popup.Show(this,new Point(0,Height+3));return popup;
         }
@@ -260,7 +312,7 @@ namespace CodexAccountDock
             var box=new Rectangle(1,Math.Max(1,(Height-25)/2),46,25);
             using(var path=GraphicsExtensions.CreateRoundedPath(box,12))using(var brush=new SolidBrush(Checked?theme.Accent:ThemeVisual.Blend(theme.PanelTop,Color.Gray,.4f)))g.FillPath(brush,path);
             using(var brush=new SolidBrush(Color.White))g.FillEllipse(brush,Checked?box.Right-23:box.X+3,box.Y+3,19,19);
-            PlanVisualPainting.DrawText(g,"每天重复",Font,new Rectangle(54,0,Math.Max(1,Width-54),Height),Color.White,StringAlignment.Near,false);
+            PlanVisualPainting.DrawText(g,Text,Font,new Rectangle(54,0,Math.Max(1,Width-54),Height),Color.White,StringAlignment.Near,false);
             if(Focused)using(var ring=new Pen(ThemeVisual.Current.Accent,1.5f))g.DrawRectangle(ring,1,1,Width-3,Height-3);
         }
         protected override void OnCheckedChanged(EventArgs e){base.OnCheckedChanged(e);Invalidate();}
@@ -282,6 +334,7 @@ namespace CodexAccountDock
                 time.Value=DateTime.Today.AddHours(23).AddMinutes(59);time.DiagnosticStep(1,3);
                 if(time.Value.Hour!=0 || time.Value.Minute!=0)throw new Exception("Minute arrow rollover");
                 time.DiagnosticStep(-1,0);if(time.Value.Hour!=23 || time.Value.Minute!=0)throw new Exception("Hour arrow rollover");
+                time.VerifyMinutePicker();
                 number.Minimum=0;number.Maximum=59;number.Value=40;number.DiagnosticEdit("59");if(number.Value!=59)throw new Exception("Editable number");
                 number.DiagnosticStep(1,0);if(number.Value!=59)throw new Exception("Maximum clamp");
                 number.DiagnosticEdit("invalid");number.DiagnosticCommit();if(number.Value!=59)throw new Exception("Invalid number changed value");

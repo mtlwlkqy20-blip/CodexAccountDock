@@ -38,6 +38,7 @@ internal class LibraryGlass : Control {
 }
 internal sealed class LibraryReading : LibraryGlass {
  int measuredWidth=-1,measuredHeight;string measuredText;
+ protected override void OnFontChanged(EventArgs e){measuredWidth=-1;base.OnFontChanged(e);Invalidate();}
  public override string Text {get{return base.Text;}set{base.Text=value;scroll=0;measuredWidth=-1;Invalidate();}}
  public void AppendText(string s){Text+=s;}
  public void Clear(){Text="";}
@@ -57,9 +58,15 @@ internal sealed class LibraryList : LibraryGlass {
   using(var path=GraphicsExtensions.CreateRoundedPath(box,13))using(var fill=new SolidBrush(Color.FromArgb(130,ThemeVisual.Current.Accent)))g.FillPath(fill,path);
   using(var pen=new Pen(Color.White,1.7f)){int x=box.X+11,y=box.Y+12;if(folder){g.DrawLines(pen,new[]{new Point(x,y+4),new Point(x,y),new Point(x+9,y),new Point(x+13,y+4),new Point(x+24,y+4),new Point(x+24,y+21),new Point(x,y+21),new Point(x,y+4)});}else{g.DrawRectangle(pen,x,y,24,19);g.DrawLine(pen,x+5,y+19,x+5,y+24);g.DrawLine(pen,x+5,y+24,x+11,y+19);g.DrawLine(pen,x+5,y+6,x+19,y+6);g.DrawLine(pen,x+5,y+12,x+15,y+12);}}
  }
- void TextLine(Graphics g,string value,Rectangle r,bool bold,Color color){using(var font=new Font(AppTypography.ChineseFamily,bold?16:14,FontStyle.Bold))TextRenderer.DrawText(g,value,font,r,color,TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix|TextFormatFlags.VerticalCenter|TextFormatFlags.PreserveGraphicsClipping);}
+ void TextLine(Graphics g,string value,Rectangle r,bool bold,Color color){using(var font=new Font(AppTypography.ChineseFamily,Font.SizeInPoints+(bold?2:0),FontStyle.Bold))TextRenderer.DrawText(g,value,font,r,color,TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix|TextFormatFlags.VerticalCenter|TextFormatFlags.PreserveGraphicsClipping);}
  protected override void OnPaint(PaintEventArgs e){
   var g=e.Graphics;g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;maximum=Math.Max(0,Items.Count*RowHeight-Height+24);scroll=Math.Min(scroll,maximum);g.SetClip(new Rectangle(8,8,Math.Max(1,Width-16),Math.Max(1,Height-16)));
+  if(Items.Count==0 && Height<190){
+   var compact=new Rectangle(10,8,Math.Max(1,Width-22),Math.Max(1,Height-16));
+   LibraryGlass.Card(g,compact,false,this);
+   TextLine(g,Projects?"把常用项目放在这里":"找回之前的对话",Rectangle.Inflate(compact,-10,0),true,Color.White);
+   return;
+  }
   if(Items.Count==0){var empty=new Rectangle(12,Math.Max(12,(Height-190)/2),Width-26,170);LibraryGlass.Card(g,empty,false,this);Icon(g,new Rectangle(empty.X+20,empty.Y+20,48,48),Projects);TextLine(g,Projects?"把常用项目放在这里":"找回之前的对话",new Rectangle(empty.X+82,empty.Y+20,empty.Width-98,48),true,Color.White);TextLine(g,Projects?"添加文件夹，再为项目绑定账号":"扫描本机会话，按关键词快速查找",new Rectangle(empty.X+20,empty.Y+86,empty.Width-40,28),false,Color.White);TextLine(g,Projects?"项目文件保留在原位置":"支持预览正文与 Markdown 导出",new Rectangle(empty.X+20,empty.Y+117,empty.Width-40,28),false,Color.White);}
   for(int i=Math.Max(0,scroll/RowHeight);i<Items.Count&&12+i*RowHeight-scroll<Height;i++){
    var box=new Rectangle(12,12+i*RowHeight-scroll,Width-28,Projects?148:108);LibraryGlass.Card(g,box,i==selected,this);
@@ -146,7 +153,7 @@ internal sealed class WorkspaceWindow : DockedGlassWindow {
  protected override void OnSizeChanged(EventArgs e){base.OnSizeChanged(e);if(!TopLevel){var old=Region;Region=null;if(old!=null)old.Dispose();}}
  Bitmap cachedBackdrop;string backdropKey;
  internal void PaintEmbeddedBackdrop(Control child,Graphics g){if(Parent==null)return;Point offset=Point.Empty;for(Control c=child;c!=null&&c!=Parent;c=c.Parent)offset.Offset(c.Left,c.Top);string key=ThemeSelection.Current+"|"+Parent.ClientSize+"|"+AppearanceOptions.Brightness+"|"+DynamicBackground.PosterPath;if(cachedBackdrop==null||key!=backdropKey){if(cachedBackdrop!=null)cachedBackdrop.Dispose();cachedBackdrop=new Bitmap(Math.Max(1,Parent.Width),Math.Max(1,Parent.Height));using(var bg=Graphics.FromImage(cachedBackdrop)){bg.ScaleTransform(Parent.Width/1024f,Parent.Height/1536f);GlassBackdrop.DrawReferenceBackground(bg,new Rectangle(0,0,1024,1536),false);using(var veil=new SolidBrush(Color.FromArgb(125,ThemeVisual.Current.PanelBottom)))bg.FillRectangle(veil,new Rectangle(0,0,1024,1536));}backdropKey=key;}g.DrawImageUnscaled(cachedBackdrop,-offset.X,-offset.Y);}
- protected override void Dispose(bool disposing){if(disposing&&cachedBackdrop!=null){cachedBackdrop.Dispose();cachedBackdrop=null;}base.Dispose(disposing);}
+ protected override void Dispose(bool disposing){if(disposing&&cachedBackdrop!=null){cachedBackdrop.Dispose();cachedBackdrop=null;}base.Dispose(disposing);if(disposing && responsiveFont!=null){responsiveFont.Dispose();responsiveFont=null;}}
  protected override void OnPaintBackground(PaintEventArgs e){if(!TopLevel&&Parent!=null)PaintEmbeddedBackdrop(this,e.Graphics);else base.OnPaintBackground(e);}
  internal WorkspaceWindow(AccountStore s,Action<AccountMeta> change,bool projectMode) {
   store=s;switchAccount=change;projects=projectMode;Text=projects?"项目中心":"会话与存储";
@@ -162,7 +169,7 @@ internal sealed class WorkspaceWindow : DockedGlassWindow {
   search.GotFocus+=delegate{BeginInvoke(new Action(delegate{if(!IsDisposed)ReadableCaret.Apply(search);}));};
   list.Dock=DockStyle.Fill;list.Projects=projects;list.AccountLabel=delegate(string id){var account=store.Settings.Accounts.FirstOrDefault(x=>x.Id==id);return account==null?"未绑定账号":"已绑定 · "+account.Email;};
   detail.Dock=DockStyle.Fill;
-  actions.Dock=DockStyle.Fill;actions.AutoScroll=true;status.Dock=DockStyle.Fill;status.ForeColor=Color.White;status.BackColor=ThemeVisual.Current.PanelBottom;status.Padding=new Padding(8);status.Text="本机功能 · 输入关键词筛选";
+  actions.Dock=DockStyle.Fill;actions.AutoScroll=false;status.Dock=DockStyle.Fill;status.ForeColor=Color.White;status.BackColor=ThemeVisual.Current.PanelBottom;status.Padding=new Padding(8);status.Text="本机功能 · 输入关键词筛选";
   foreach(Control c in new Control[]{search,list,detail}){c.Font=new Font(AppTypography.ChineseFamily,14,FontStyle.Bold);c.BackColor=ThemeVisual.Current.PanelBottom;c.ForeColor=Color.White;}
   search.BackColor=LibrarySearch.Fill;search.ForeColor=ThemeVisual.Current.PanelBottom;Disposed+=delegate{searchVersion++;sessions.Clear();};
   list.SelectedIndexChanged+=delegate{Selection();};
@@ -176,13 +183,55 @@ internal sealed class WorkspaceWindow : DockedGlassWindow {
    Add("会话记录",ShowSessions);Add("存储清理",ShowCleanup);Add("扫描 / 刷新",async delegate{await Scan();});Add("导出 Markdown",Export);Add("回收已选",RecycleSelected);
    status.Text="本机读取 · 点击扫描后搜索正文、标题或项目";
   }
+  layout.SizeChanged+=delegate{FitWorkspaceRows();};
+  VisibleChanged+=delegate{FitWorkspaceRows();};
+  status.TextChanged+=delegate{FitWorkspaceRows();};
   ShowSelection(false);
  }
- void ShowSelection(bool chosen){layout.RowStyles[2].Height=chosen?106:58;layout.RowStyles[3].Height=chosen?55:100;layout.RowStyles[4].SizeType=chosen?SizeType.Percent:SizeType.Absolute;layout.RowStyles[4].Height=chosen?45:0;detail.Visible=chosen;foreach(Control b in actions.Controls)b.Visible=b.Text=="回收已选"?cleaning:b.Text=="会话记录"||b.Text=="存储清理"||(!cleaning&&(chosen||b.Text=="添加项目"||b.Text=="扫描 / 刷新"));}
+ Font responsiveFont;
+ int lastFontDpi;
+ void FitWorkspaceType(int width){
+  int dpi=DpiSupport.DpiForWindow(Handle);
+  float logicalWidth=width*96f/Math.Max(96,dpi);
+  float points=Math.Min(14f,Math.Max(10.5f,(float)Math.Round(logicalWidth/36f*2)/2f));
+  if(responsiveFont!=null && responsiveFont.SizeInPoints==points && lastFontDpi==dpi)return;
+  Font prior=responsiveFont;
+  responsiveFont=new Font(AppTypography.ChineseFamily,points,FontStyle.Bold);
+  lastFontDpi=dpi;
+  foreach(Control c in new Control[]{search,list,detail,status})c.Font=responsiveFont;
+  if(cleanupList!=null)cleanupList.Font=responsiveFont;
+  foreach(Control button in actions.Controls){
+   button.Font=responsiveFont;
+   button.Width=Math.Max(64,TextRenderer.MeasureText(button.Text,button.Font).Width+16);
+  }
+  search.Top=Math.Max(4,(search.Parent.Height-search.PreferredHeight)/2);
+  if(prior!=null)prior.Dispose();
+ }
+ bool fittingRows;
+ void FitWorkspaceRows(){
+  if(fittingRows || layout.RowStyles.Count<6 || layout.ClientSize.Width<40 || !Visible)return;
+  fittingRows=true;
+  try{
+   int width=Math.Max(1,layout.ClientSize.Width-actions.Margin.Horizontal);
+   FitWorkspaceType(width);
+   int used=0,height=0,line=0;
+   foreach(Control button in actions.Controls){
+    if(!button.Visible)continue;
+    int size=button.Width+button.Margin.Horizontal;
+    if(used>0 && used+size>width){height+=line;used=0;line=0;}
+    used+=size;line=Math.Max(line,button.Height+button.Margin.Vertical);
+   }
+   layout.RowStyles[2].Height=height+line+actions.Margin.Vertical;
+   int textWidth=Math.Max(20,layout.ClientSize.Width-status.Margin.Horizontal-40);
+   int textHeight=TextRenderer.MeasureText(status.Text,status.Font,new Size(textWidth,int.MaxValue),TextFormatFlags.WordBreak|TextFormatFlags.NoPrefix|TextFormatFlags.TextBoxControl).Height;
+   layout.RowStyles[5].Height=Math.Max(62,Math.Min(textHeight+38+status.Margin.Vertical,Math.Max(84,layout.ClientSize.Height/3)));
+  }finally{fittingRows=false;}
+ }
+ void ShowSelection(bool chosen){layout.RowStyles[3].Height=chosen?55:100;layout.RowStyles[4].SizeType=chosen?SizeType.Percent:SizeType.Absolute;layout.RowStyles[4].Height=chosen?45:0;detail.Visible=chosen;foreach(Control b in actions.Controls)b.Visible=b.Text=="回收已选"?cleaning:b.Text=="会话记录"||b.Text=="存储清理"||(!cleaning&&(chosen||b.Text=="添加项目"||b.Text=="扫描 / 刷新"));FitWorkspaceRows();}
  void ShowSessions(){cleaning=false;if(cleanupList!=null)cleanupList.Visible=false;list.Visible=true;search.Enabled=true;ShowSelection(false);status.Text="本机读取 · 扫描后搜索标题、正文或项目";}
  void ShowCleanup(){
   if(working)return;cleaning=true;search.Enabled=false;list.Visible=false;ShowSelection(false);
-  if(cleanupList==null){cleanupList=new CheckedListBox{Dock=DockStyle.Fill,CheckOnClick=true,BorderStyle=BorderStyle.None,BackColor=ThemeVisual.Current.PanelBottom,ForeColor=Color.White,Font=new Font(AppTypography.ChineseFamily,14,FontStyle.Bold),HorizontalScrollbar=true,Margin=new Padding(14)};layout.Controls.Add(cleanupList,0,3);cleanupList.ItemCheck+=delegate{if(IsHandleCreated)BeginInvoke(new Action(CleanupSummary));};}
+  if(cleanupList==null){cleanupList=new CheckedListBox{Dock=DockStyle.Fill,CheckOnClick=true,BorderStyle=BorderStyle.None,BackColor=ThemeVisual.Current.PanelBottom,ForeColor=Color.White,Font=actions.Controls[0].Font,HorizontalScrollbar=true,Margin=new Padding(14)};layout.Controls.Add(cleanupList,0,3);cleanupList.ItemCheck+=delegate{if(IsHandleCreated)BeginInvoke(new Action(CleanupSummary));};}
   cleanupList.Visible=true;cleanupList.BringToFront();cleanupList.Items.Clear();
   cleanupFiles=store.IsPreview?new string[0]:LocalLibrary.Files(Path.Combine(LocalLibrary.Home,"log"),"*.log").Where(f=>File.GetLastWriteTimeUtc(f)<DateTime.UtcNow.AddDays(-7)).ToArray();
   foreach(string path in cleanupFiles)cleanupList.Items.Add(Path.GetFileName(path)+"   ·   "+(new FileInfo(path).Length/1024d).ToString("N1")+" KB",false);CleanupSummary();

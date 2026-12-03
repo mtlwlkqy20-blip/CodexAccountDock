@@ -96,6 +96,7 @@ namespace CodexAccountDock
                 plan.Accounts.Add(new PlanAccount { Id = "b", Selected = true, Message = "two" });
                 plan.Accounts.Add(new PlanAccount { Id = "c", Selected = true, Message = "three" });
                 List<PlanOccurrence> schedule = Planner.Build(plan, day);
+                VerifyFiveHourRounds();
                 Assert(schedule.Count == 3, "three accounts");
                 Assert(schedule[0].When.Hour == 9 && schedule[1].When.Hour == 10 && schedule[1].When.Minute == 40 && schedule[2].When.Hour == 12 && schedule[2].When.Minute == 20, "interval order");
                 Assert(schedule.Select(delegate(PlanOccurrence x) { return x.AccountId; }).Distinct().Count() == 3, "one event per account");
@@ -507,10 +508,15 @@ namespace CodexAccountDock
                     SaveUiShot(test,"stagger-auth-rejected.png");
                     test.Size=new Size(1080,1290);test.Refresh();Application.DoEvents();SaveUiShot(test,"stagger-dpi-150.png");
                     test.Size=new Size(720,860);test.Refresh();Application.DoEvents();
+                    foreach (string theme in new[] { "heritage","spring","summer","autumn","winter","custom" })
+                    {
+                        ThemeSelection.Select(theme,false); test.RefreshGlass(); test.Update();
+                        test.DiagnosticCycleDialogs(memory, theme);
+                    }
                     test.Close();
                 }
                 ThemeSelection.Select(oldTheme, false);
-                Console.WriteLine("STAGGER_UI_OK accounts=5 preview_page=3+2 unified individual legacy520 interval1_720 explicit_dates cross_midnight full_date_preview expired_not_pending invalid_dates_preserved shared_calendar single_repeat_screens draft_disabled small500x620 middle720x860 wheel_line_thumb_programmatic_final_repaint ancestor_rim_clip themes no_enable no_send no_auth no_network");
+                Console.WriteLine("STAGGER_UI_OK accounts=5 preview_page=3+2 unified individual legacy520 interval1_720 explicit_dates cross_midnight full_date_preview expired_not_pending invalid_dates_preserved shared_calendar single_repeat_screens draft_disabled small500x620 middle720x860 wheel_line_thumb_programmatic_final_repaint ancestor_rim_clip six_cycle_themes move_round_ui reply_history_multiline round_pages no_enable no_send no_auth no_network");
                 return 0;
             }
             catch (Exception ex)
@@ -527,15 +533,58 @@ namespace CodexAccountDock
         {
             string folder = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "test-output");
             Directory.CreateDirectory(folder);
-            using (Bitmap image = new Bitmap(Math.Max(1, form.ClientSize.Width), Math.Max(1, form.ClientSize.Height)))
+            bool framed = form.FormBorderStyle != FormBorderStyle.None;
+            Size shot = framed ? form.Size : form.ClientSize;
+            using (Bitmap image = new Bitmap(Math.Max(1, shot.Width), Math.Max(1, shot.Height)))
             {
-                form.DrawToBitmap(image, form.ClientRectangle);
+                form.DrawToBitmap(image, new Rectangle(Point.Empty, shot));
+                foreach (PairedTextBox box in form.Controls.OfType<PairedTextBox>())
+                {
+                    Point screen = box.PointToScreen(Point.Empty);
+                    using (var native = box.CaptureNativeBitmap())
+                    using (var g = Graphics.FromImage(image))
+                        g.DrawImageUnscaled(native,screen.X-form.Left,screen.Y-form.Top);
+                }
                 PlanWindow plan=form as PlanWindow;if(plan!=null)plan.CompositeDiagnosticNativeInput(image);
                 image.Save(Path.Combine(folder, name), System.Drawing.Imaging.ImageFormat.Png);
             }
         }
 
         private static void Assert(bool condition, string message) { if (!condition) throw new Exception(message); }
+        private static void VerifyFiveHourRounds()
+        {
+            var start = new DateTimeOffset(2026,12,3,5,30,0,TimeSpan.FromHours(8));
+            var plan = new PlanSettings { Enabled=true, FiveHourRounds=true, DailyRepeat=true, PlanDate="2026-12-03",
+                CutoffDate="2026-12-04", StartMinutes=330, CutoffMinutes=1350, IntervalMinutes=1, CommonMessage="test" };
+            foreach (string id in new[] { "a","b","c" }) plan.Accounts.Add(new PlanAccount { Id=id, Selected=true });
+            var rounds = Planner.Build(plan,start);
+            Assert(rounds.Count == 12 && rounds[11].When == start.AddHours(15).AddMinutes(2), "fixed rounds include every account");
+            var now = start.AddMinutes(4);
+            Assert(Planner.NextRound(plan, now).When == start.AddHours(5), "next round at 10:30");
+            Assert(Planner.NextRound(plan,start.AddDays(-3)).When == start, "future start date");
+            Assert(Planner.MoveRound(plan,start.AddHours(5),930,now).Length > 0, "reject overlap");
+            Assert(Planner.MoveRound(plan,start.AddHours(5),660,now) == "", "move only the next round");
+            rounds = Planner.Build(plan,start);
+            Assert(rounds[3].When.Hour == 11 && rounds[5].When.Minute == 2 && rounds[6].When.Hour == 15, "later anchors preserved");
+            Assert(Planner.NextRound(plan,start.AddHours(17)).When == start.AddDays(1), "daily anchor resets");
+            Assert(Planner.NextRound(plan,start.AddDays(1).AddHours(17)) == null, "end date inclusive");
+            var memory = new MemoryPlanStorage(plan);
+            var sender = new FakeSender();
+            var clock = new FakeClock(start.AddHours(5.5));
+            using (var engine = new PlanEngine(null,clock,sender,memory))
+            {
+                engine.EvaluateAsync().Wait(); engine.EvaluateAsync().Wait();
+                Assert(sender.Count == 1 && plan.Events.Count(e=>e.Status=="skipped")==3, "missed cycle skipped and current send deduplicated");
+                Assert(plan.Events.Single(e=>e.Status=="success").Reply == "离线回复", "reply saved on correct occurrence");
+            }
+            plan.DailyRepeat=false;
+            Assert(Planner.NextRound(plan,start.AddHours(17)) == null, "one day only");
+            plan.CutoffMinutes=1231;
+            Assert(Planner.Build(plan,start).Count == 9, "partial final round omitted");
+            plan.CycleEnabledAt=start.AddHours(6).ToString("o");
+            Assert(Planner.Build(plan,start).First().When.Hour==15, "no catch-up upon activation");
+        }
+
         private static bool SameOccurrenceTime(string recorded,DateTimeOffset scheduled)
         {
             DateTimeOffset parsed;
@@ -634,6 +683,10 @@ namespace CodexAccountDock
             private readonly PlanTimeInput cutoff = TimePicker();
             private readonly PlanNumberInput intervalHours = Number(0, 12, 1);
             private readonly PlanNumberInput intervalMinutes = Number(0, 59, 40);
+            private readonly CheckBox cycles = Check("每 5 小时一轮");
+            private readonly Label nextRound = KaiLabel("", 14, true);
+            private readonly Button adjustRound = ActionButton("调整下一轮", 122);
+            private readonly Button replyHistory = ActionButton("回复记录", 94);
             private readonly CheckBox repeat = Check("每天重复");
             private readonly PairedTextBox common = Editor();
             private readonly PairedTextBox individual = Editor();
@@ -665,6 +718,8 @@ namespace CodexAccountDock
             private readonly Button pause = ActionButton("暂停计划", 112);
             private readonly List<AccountEditor> editors = new List<AccountEditor>();
             private PlanSettings settings;
+            private PlanSettings previewSnapshot;
+            private DateTime previewStamp;
             private bool loading;
             private bool uniformMode = true;
             private int individualIndex = -1;
@@ -672,7 +727,7 @@ namespace CodexAccountDock
             private bool normalizingInterval;
             private Bitmap backdrop;
             private string backdropKey;
-            private float PlanScale{get{return Math.Max(1f,ClientSize.Height/860f);}}
+            private float PlanScale{get{return Math.Max(1f,Math.Min(ClientSize.Height/860f,(ClientSize.Width-Padding.Horizontal-SystemInformation.VerticalScrollBarWidth)/450f));}}
             private bool scalingPlan;private float appliedPlanScale=1;
             private readonly Dictionary<Control,Rectangle> basePlanBounds=new Dictionary<Control,Rectangle>();
             private readonly Dictionary<Control,Font> basePlanFonts=new Dictionary<Control,Font>();
@@ -726,6 +781,16 @@ namespace CodexAccountDock
                 pause.SetBounds(20, 43, 112, 40); pause.Click += delegate { PausePlan(); };
                 footer.Controls.AddRange(new Control[] { safe, truth, draft, enable, pause });
 
+                body.SizeChanged += delegate {
+                    if (body.Width < 5 || body.Height < 5) return;
+                    // Clip native child windows as well as the managed glass paint during scrolling.
+                    using (var outline = GraphicsExtensions.CreateRoundedPath(new Rectangle(0,0,body.Width,body.Height),18))
+                    {
+                        var old = body.Region;
+                        body.Region = new Region(outline);
+                        if (old != null) old.Dispose();
+                    }
+                };
                 body.Dock = DockStyle.Fill;
                 body.Controls.Add(content);
                 // AutoScrollPosition can be changed in code without a native
@@ -742,6 +807,9 @@ namespace CodexAccountDock
                 cutoff.ValueChanged += delegate { RefreshSchedulePreview(); };
                 intervalHours.ValueChanged += delegate { NormalizeInterval(); };
                 intervalMinutes.ValueChanged += delegate { NormalizeInterval(); };
+                cycles.CheckedChanged += delegate { UpdateDateMode(); previewPageIndex = 0; RefreshSchedulePreview(); };
+                adjustRound.Click += delegate { AdjustNextRound(); };
+                replyHistory.Click += delegate { ShowReplies(null); };
                 repeat.CheckedChanged += delegate { UpdateDateMode();RefreshSchedulePreview(); };
                 common.TextChanged += delegate { UpdateCounter(); RefreshSchedulePreview(); };
                 individual.TextChanged += delegate { if (!loading && individualIndex >= 0 && individualIndex < editors.Count) editors[individualIndex].MessageText = individual.Text; UpdateCounter(); RefreshSchedulePreview(); };
@@ -753,10 +821,13 @@ namespace CodexAccountDock
                 ApplyColors();((PlanGlassButton)enable).Emphasized=true;
                 var resultPulse=new System.Windows.Forms.Timer {Interval=3000};
                 DateTime observedWrite=DateTime.MinValue;
+                long observedMinute = -1;
                 resultPulse.Tick+=delegate{
                     if(!Visible || loading)return;
                     DateTime stamp=PlanStorage.LastWrite;
-                    if(stamp==observedWrite)return;
+                    long minute = DateTime.UtcNow.Ticks / TimeSpan.TicksPerMinute;
+                    if(stamp==observedWrite && minute==observedMinute)return;
+                    observedMinute=minute;
                     observedWrite=stamp;RefreshSchedulePreview();
                 };
                 VisibleChanged+=delegate{resultPulse.Enabled=Visible;};
@@ -776,7 +847,7 @@ namespace CodexAccountDock
                 Label hour = KaiLabel("小时", 14, false);
                 Label minute = KaiLabel("分钟", 14, false);
                 Label once = KaiLabel("每个账号每轮发送 1 条", 13, false); once.TextAlign = ContentAlignment.MiddleRight;
-                timeSection.Controls.AddRange(new Control[] { heading, fromDate, startDate, toDate, cutoffDate, from, start, to, cutoff, gap, intervalHours, hour, intervalMinutes, minute, repeat, once });
+                timeSection.Controls.AddRange(new Control[] { heading, fromDate, startDate, toDate, cutoffDate, from, start, to, cutoff, gap, intervalHours, hour, intervalMinutes, minute, repeat, once, cycles, nextRound, adjustRound });
             }
 
             private void BuildAccountSection()
@@ -812,13 +883,13 @@ namespace CodexAccountDock
                     Label email = TimesLabel("", 13, true); email.SetBounds(46, 5, 250, 27); email.AutoEllipsis = true;
                     Label when = TimesLabel("", 15, true); when.TextAlign = ContentAlignment.MiddleRight; when.SetBounds(390, 5, 80, 27); when.Anchor = AnchorStyles.Top | AnchorStyles.Right;
                     Label queued = KaiLabel("待启用", 12, true); queued.TextAlign = ContentAlignment.MiddleRight; queued.SetBounds(476, 5, 90, 27); queued.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-                    EventHandler showOutcome=delegate { if(queued.Tag!=null)MessageBox.Show(this,Convert.ToString(queued.Tag,CultureInfo.InvariantCulture),"发送结果",MessageBoxButtons.OK,MessageBoxIcon.Information); };
-                    queued.Click+=showOutcome;line.Click+=showOutcome;email.Click+=showOutcome;
+                    EventHandler showOutcome=delegate { if (line.Tag is PlanEvent) { ShowReplies((PlanEvent)line.Tag); return; } if(queued.Tag!=null)MessageBox.Show(this,Convert.ToString(queued.Tag,CultureInfo.InvariantCulture),"发送结果",MessageBoxButtons.OK,MessageBoxIcon.Information); };
+                    queued.Click+=showOutcome;line.Click+=showOutcome;email.Click+=showOutcome;when.Click+=showOutcome;
                     queued.Cursor=Cursors.Hand;
                     line.Controls.AddRange(new Control[] { badge, email, when, queued }); line.Visible = false;
                     previewRows.Controls.Add(line); previewCards.Add(line); previewEmails.Add(email); previewTimes.Add(when); previewStates.Add(queued);
                 }
-                previewSection.Controls.AddRange(new Control[] { heading, previewPrevious, previewPage, previewNext, previewRows });
+                previewSection.Controls.AddRange(new Control[] { heading, replyHistory, previewPrevious, previewPage, previewNext, previewRows });
             }
 
             private void LayoutChrome(Label title,Label subtitle,Label zone,Label status,Control close,Label safe,Label truth,Control draft,Control enableButton,Control pauseButton)
@@ -858,7 +929,7 @@ namespace CodexAccountDock
                 int rows=Math.Max(1,(editors.Count+columns-1)/columns);
                 int y=5;
                 content.SetBounds(7,0,width,744);
-                timeSection.SetBounds(0,y,width,204);y+=204;
+                timeSection.SetBounds(0,y,width,247);y+=247;
                 Control[] t=timeSection.Controls.Cast<Control>().ToArray();
                 if(t.Length>=16)
                 {
@@ -878,11 +949,16 @@ namespace CodexAccountDock
                     intervalMinutes.SetBounds(minuteX,127,numberWidth,38);
                     t[13].SetBounds(minuteX+numberWidth+6,127,44,38);
                     repeat.SetBounds(18,169,160,30);
-                    t[15].SetBounds(width-250,169,232,30);
+                    cycles.SetBounds(narrow ? 160 : 180,169,166,30);
+                    t[15].Visible = !narrow;
+                    t[15].SetBounds(width-208,169,190,30);
+                    nextRound.SetBounds(18,205,width-170,33);
+                    nextRound.AutoEllipsis = true;
+                    adjustRound.SetBounds(width-142,204,124,34);
                 }
-                int accountHeight=40+rows*44+4;
+                int accountHeight=40+rows*48+4;
                 accountSection.SetBounds(0,y,width,accountHeight);y+=accountHeight;
-                accountGrid.SetBounds(18,39,width-36,rows*44+4);
+                accountGrid.SetBounds(18,39,width-36,rows*48+4);
                 foreach(AccountEditor editor in editors)editor.Size=new Size(Math.Max(165,(accountGrid.Width-columns*6)/columns),42);
                 int messageHeight=uniformMode?156:190;
                 messageSection.SetBounds(0,y,width,messageHeight);y+=messageHeight;
@@ -896,14 +972,17 @@ namespace CodexAccountDock
                 individual.Bounds=common.Bounds;
                 counter.SetBounds(messageFrame.Width-94,messageFrame.Height-26,80,22);
                 messageHint.SetBounds(20,messageHeight-27,width-40,23);
-                previewSection.SetBounds(0,y,width,172);y+=172;
-                previewRows.SetBounds(18,42,width-36,126);
+                const int rowHeight = 42;
+                int previewHeight = 46 + 3 * rowHeight;
+                previewSection.SetBounds(0,y,width,previewHeight);y+=previewHeight;
+                replyHistory.SetBounds(width-264,5,98,28);
+                previewRows.SetBounds(18,42,width-36,3*rowHeight);
                 previewPrevious.SetBounds(width-158,5,36,28);
                 previewPage.SetBounds(width-120,5,56,28);
                 previewNext.SetBounds(width-62,5,36,28);
                 for(int i=0;i<previewCards.Count;i++)
                 {
-                    PlanGlassPanel card=previewCards[i];card.SetBounds(0,i*42,previewRows.Width,40);
+                    PlanGlassPanel card=previewCards[i];card.SetBounds(0,i*rowHeight,previewRows.Width,rowHeight-2);
                     previewEmails[i].SetBounds(48,5,Math.Max(82,card.Width-326),30);
                     previewTimes[i].SetBounds(card.Width-268,5,174,30);
                     previewStates[i].SetBounds(card.Width-88,5,80,30);
@@ -931,6 +1010,7 @@ namespace CodexAccountDock
                 int minutes = Math.Max(1, Math.Min(720, settings.IntervalMinutes));
                 intervalHours.Value = Math.Min(intervalHours.Maximum, minutes / 60);
                 intervalMinutes.Value = Math.Min(intervalMinutes.Maximum, minutes % 60);
+                cycles.Checked = settings.FiveHourRounds;
                 repeat.Checked = settings.DailyRepeat;
                 UpdateDateMode();
                 uniformMode = settings.UniformMessage;
@@ -960,9 +1040,16 @@ namespace CodexAccountDock
                 CommitIndividual();
                 if(startDateDirty || string.IsNullOrWhiteSpace(settings.PlanDate))settings.PlanDate=startDate.Value.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture);
                 if(cutoffDateDirty || string.IsNullOrWhiteSpace(settings.CutoffDate))settings.CutoffDate=cutoffDate.Value.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture);
+                int newInterval = Math.Max(1, (int)intervalHours.Value * 60 + (int)intervalMinutes.Value);
+                var selectedIds = editors.Where(e => e.IsSelected).Select(e => e.AccountId);
+                if (settings.StartMinutes != start.Value.Hour * 60 + start.Value.Minute ||
+                    settings.IntervalMinutes != newInterval || settings.CutoffMinutes != cutoff.Value.Hour * 60 + cutoff.Value.Minute ||
+                    settings.FiveHourRounds != cycles.Checked || !settings.Accounts.Where(a => a.Selected).Select(a => a.Id).SequenceEqual(selectedIds))
+                    settings.RoundChanges = new Dictionary<string, int>();
                 settings.StartMinutes = start.Value.Hour * 60 + start.Value.Minute;
                 settings.CutoffMinutes = cutoff.Value.Hour * 60 + cutoff.Value.Minute;
-                settings.IntervalMinutes = Math.Max(1, (int)intervalHours.Value * 60 + (int)intervalMinutes.Value);
+                settings.IntervalMinutes = newInterval;
+                settings.FiveHourRounds = cycles.Checked;
                 settings.DailyRepeat = repeat.Checked;
                 settings.UniformMessage = uniformMode;
                 settings.CommonMessage = common.Text;
@@ -1011,19 +1098,41 @@ namespace CodexAccountDock
                     return;
                 }
                 StringBuilder preview = new StringBuilder("请核对即将启用的计划（台湾时间）：\r\n\r\n");
-                foreach (PlanOccurrence item in Planner.Build(settings, Planner.Taiwan(DateTimeOffset.UtcNow)))
+                var confirmTime = Planner.Taiwan(DateTimeOffset.UtcNow);
+                var next = Planner.NextRound(settings, confirmTime);
+                var previewDay = settings.FiveHourRounds && next != null ? next.RoundStart : confirmTime;
+                if (settings.FiveHourRounds)
+                    preview.AppendLine("每 5 小时一轮 · " + (settings.DailyRepeat ? "每天重复至 " + settings.CutoffDate : "仅开始日期当天") + "，以下为该日待执行安排。");
+                var upcoming = Planner.Build(settings, previewDay).Where(x => !settings.FiveHourRounds || x.RoundStart > confirmTime).ToList();
+                if (settings.FiveHourRounds)
+                    preview.AppendLine(string.Join("、", upcoming.Select(x => x.RoundStart.ToString("HH:mm")).Distinct().ToArray()));
+                foreach (PlanOccurrence item in upcoming.GroupBy(x => x.AccountId).Select(g => g.First()))
                 {
                     AccountMeta meta = selected.First(delegate(AccountMeta a) { return a.Id == item.AccountId; });
                     preview.Append(item.When.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)).Append("  ").Append(meta.Email).Append("\r\n发送：").Append(item.Message).Append("\r\n\r\n");
                 }
-                preview.Append(settings.DailyRepeat ? "此计划将每天重复；可随时暂停。" : "此计划只在上述日期时间执行一次；可随时暂停。");
-                if (MessageBox.Show(this, preview.ToString(), "确认启用", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+                if (!settings.FiveHourRounds) preview.Append(settings.DailyRepeat ? "此计划将每天重复；可随时暂停。" : "此计划只在上述日期时间执行一次；可随时暂停。");
+                using (var dialog = ConfirmationDialog(preview.ToString()))
+                    if (dialog.ShowDialog(this) != DialogResult.OK) return;
                 error=Planner.Validate(settings,DateTimeOffset.UtcNow);
                 if(error.Length>0){MessageBox.Show(this,error,"时间已变化，无法启用",MessageBoxButtons.OK,MessageBoxIcon.Information);return;}
+                if (settings.FiveHourRounds) settings.CycleEnabledAt = Planner.Taiwan(DateTimeOffset.UtcNow).ToString("o");
                 settings.Enabled = true;
                 settings = storage.SaveConfiguration(settings);
                 if (planEngine != null) planEngine.Reload();
                 UpdateState();
+            }
+
+            private static PlanDialog ConfirmationDialog(string preview)
+            {
+                var dialog = new PlanDialog { Text = "核对发送计划", StartPosition = FormStartPosition.CenterParent, ShowInTaskbar = false,
+                ClientSize = new Size(460,350), MinimumSize = new Size(320,240), Padding = new Padding(12), BackColor = ThemeVisual.Current.PanelBottom };
+                var details = new PairedTextBox(17,true) { ReadOnly = true, Multiline = true, WordWrap = true, DetectUrls = false,
+                    ScrollBars = RichTextBoxScrollBars.Vertical, Dock = DockStyle.Fill, Text = preview,
+                    ForeColor = Color.White, BackColor = ThemeVisual.Current.PanelBottom, BorderStyle = BorderStyle.None };
+                var confirm = ActionButton("确认启用",120); confirm.Dock = DockStyle.Bottom; confirm.DialogResult = DialogResult.OK;
+                dialog.Controls.Add(details); dialog.Controls.Add(confirm);
+                return dialog;
             }
 
             private void PausePlan()
@@ -1041,6 +1150,7 @@ namespace CodexAccountDock
                 enable.Text = settings.Enabled ? "重新核对启用" : "▶  启用计划";
                 pause.Visible = settings.Enabled;
                 foreach (AccountEditor editor in editors) editor.RefreshAuth();
+                RefreshSchedulePreview();
             }
 
             private void SetMessageMode(bool useUniform)
@@ -1097,7 +1207,7 @@ namespace CodexAccountDock
 
             private void UpdateDateMode()
             {
-                bool enabled=!repeat.Checked;
+                bool enabled=cycles.Checked || !repeat.Checked;
                 startDate.Enabled=enabled;cutoffDate.Enabled=enabled;
             }
 
@@ -1109,49 +1219,190 @@ namespace CodexAccountDock
                 editor.MaxLength = 500;
             }
 
+            private sealed class PlanDialog : Form, IPlanBackdropFrame
+            {
+                public void PaintBackdropFrame(Graphics graphics, Point origin)
+                {
+                    using (var brush = new SolidBrush(BackColor)) graphics.FillRectangle(brush, ClientRectangle);
+                }
+            }
+
+            private void AdjustNextRound()
+            {
+                var active = storage.Load();
+                var next = Planner.NextRound(active, Planner.Taiwan(DateTimeOffset.UtcNow));
+                if (!active.Enabled || !active.FiveHourRounds || next == null) { RefreshSchedulePreview(); return; }
+                using (var dialog = new PlanDialog { Text = "调整下一轮", StartPosition = FormStartPosition.CenterParent,
+                    ClientSize = new Size(364, 147), FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false,
+                    MinimizeBox = false, ShowInTaskbar = false, BackColor = ThemeVisual.Current.PanelBottom })
+                {
+                    var title = KaiLabel("只调整 " + next.RoundStart.ToString("MM月dd日 HH:mm") + " 这一轮", 16, true);
+                    title.SetBounds(16,12,330,30);
+                    var time = TimePicker(); time.SetBounds(16,52,180,40); time.Value = next.RoundStart.DateTime;
+                    var ok = ActionButton("确认时间",120); ok.SetBounds(218,94,128,38);
+                    ok.Click += delegate {
+                        string error = "";
+                        var saved = storage.Update(delegate(PlanSettings latest) {
+                            error = Planner.MoveRound(latest, next.Slot, time.Value.Hour * 60 + time.Value.Minute, Planner.Taiwan(DateTimeOffset.UtcNow));
+                            return latest;
+                        });
+                        if (error.Length > 0) { MessageBox.Show(dialog,error,"调整下一轮"); return; }
+                        settings.RoundChanges = saved.RoundChanges;
+                        if (planEngine != null) planEngine.Reload();
+                        dialog.DialogResult = DialogResult.OK;
+                    };
+                    dialog.Controls.AddRange(new Control[] { title,time,ok }); dialog.AcceptButton = ok;
+                    dialog.ShowDialog(this);
+                }
+                RefreshSchedulePreview();
+            }
+
+            private void ShowReplies(PlanEvent selected)
+            {
+                var history = storage.Load().Events.Where(e => !string.IsNullOrWhiteSpace(e.Reply))
+                    .OrderByDescending(e => e.ScheduledAt, StringComparer.Ordinal).ToList();
+                if (history.Count == 0) return;
+                using (var dialog = new PlanDialog { Text = "发送回复", StartPosition = FormStartPosition.CenterParent,
+                    ClientSize = new Size(530,330), MinimumSize = new Size(340,220), ShowInTaskbar = false,
+                    BackColor = ThemeVisual.Current.PanelBottom, Padding = new Padding(14) })
+                {
+                    var list = new ComboBox { Dock = DockStyle.Top, DropDownStyle = ComboBoxStyle.DropDownList, Font = Times(14,true), FlatStyle = FlatStyle.Flat,
+                        BackColor = ThemeVisual.Current.ButtonBottom, ForeColor = Color.White };
+                    var reply = new PairedTextBox(18,true) { ReplyGlyphs = true, Dock = DockStyle.Fill, ReadOnly = true, Multiline = true, WordWrap = true, ScrollBars = RichTextBoxScrollBars.Vertical,
+                        BackColor = ThemeVisual.Current.PanelBottom, ForeColor = Color.White, BorderStyle = BorderStyle.None };
+                    foreach (PlanEvent entry in history)
+                    {
+                        var meta = store.Settings.Accounts.FirstOrDefault(a => a.Id == entry.AccountId);
+                        DateTimeOffset at;
+                        string stamp = DateTimeOffset.TryParse(entry.ScheduledAt, out at) ? Planner.Taiwan(at).ToString("yyyy-MM-dd HH:mm") : entry.ScheduledAt;
+                        list.Items.Add(stamp + "   " + (meta == null ? entry.AccountId : meta.Email));
+                    }
+                    list.SelectedIndexChanged += delegate { if (list.SelectedIndex >= 0) reply.Text = history[list.SelectedIndex].Reply; };
+                    list.SelectedIndex = selected == null ? 0 : Math.Max(0,history.FindIndex(e => e.Key == selected.Key));
+                    dialog.Controls.Add(reply); dialog.Controls.Add(list);
+                    dialog.ShowDialog(this);
+                }
+            }
+
             private void RefreshSchedulePreview()
             {
                 if (loading || settings == null) return;
                 CaptureSettings();
                 DateTimeOffset now = Planner.Taiwan(DateTimeOffset.UtcNow);
                 if (string.IsNullOrWhiteSpace(settings.PlanDate)) settings.PlanDate = now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-                List<PlanOccurrence> schedule = Planner.Build(settings, now);
-                PlanSettings recorded=storage.Load();
+                List<PlanOccurrence> schedule = Planner.Build(settings, Planner.PreviewDay(settings, now));
+                DateTime stamp = PlanStorage.LastWrite;
+                if (previewSnapshot == null || stamp != previewStamp || !(storage is FilePlanStorage))
+                {
+                    previewSnapshot = storage.Load();
+                    previewStamp = stamp;
+                }
+                PlanSettings recorded = previewSnapshot;
+                PlanSettings source = recorded.Enabled ? recorded : settings;
+                PlanOccurrence next = Planner.NextRound(source, now);
+                nextRound.Text = next == null ? "暂无下一轮" :
+                    (recorded.Enabled ? "下一轮  " : "预计下一轮  ") + next.RoundStart.ToString("MM月dd日 HH:mm", CultureInfo.InvariantCulture);
+                adjustRound.Enabled = recorded.Enabled && recorded.FiveHourRounds && next != null;
+                replyHistory.Enabled = recorded.Events != null && recorded.Events.Any(e => !string.IsNullOrEmpty(e.Reply));
                 foreach (AccountEditor editor in editors)
                 {
                     PlanOccurrence occurrence = schedule.FirstOrDefault(delegate(PlanOccurrence item) { return item.AccountId == editor.AccountId; });
                     PlanEvent recent = recorded.Events == null ? null : recorded.Events.LastOrDefault(delegate(PlanEvent item) { return item.AccountId == editor.AccountId; });
                     editor.RefreshSchedule(occurrence, recent);
-                    editor.RefreshAuth();
+                    editor.RefreshAuth(recorded.Events);
                 }
-                int pages = Math.Max(1, (schedule.Count + 2) / 3);
+                // Keep accounts from separate rounds on separate pages.
+                var previewPages = schedule.GroupBy(item => item.RoundStart)
+                    .SelectMany(round => round.Select((item, index) => new { item, page = index / 3 })
+                    .GroupBy(entry => entry.page).Select(page => page.Select(entry => entry.item).ToList())).ToList();
+                int pages = Math.Max(1, previewPages.Count);
                 previewPageIndex = Math.Max(0, Math.Min(previewPageIndex, pages - 1));
                 previewPage.Text = schedule.Count == 0 ? "0 / 0" : (previewPageIndex + 1).ToString(CultureInfo.InvariantCulture) + " / " + pages.ToString(CultureInfo.InvariantCulture);
                 previewPrevious.Enabled = previewPageIndex > 0;
                 previewNext.Enabled = previewPageIndex + 1 < pages;
                 previewRows.SuspendLayout();
                 int row = 0;
-                foreach (PlanOccurrence occurrence in schedule.Skip(previewPageIndex * 3).Take(3))
+                foreach (PlanOccurrence occurrence in previewPages.Skip(previewPageIndex).Take(1).SelectMany(page => page))
                 {
                     AccountMeta meta = store.Settings.Accounts.FirstOrDefault(delegate(AccountMeta item) { return item.Id == occurrence.AccountId; });
                     PlanGlassPanel line = previewCards[row];
                     Control badge = line.Controls.Cast<Control>().First(delegate(Control label) { return label.Name == "badge"; });
-                    int globalIndex = previewPageIndex * 3 + row;
+                    int globalIndex = Math.Max(0, editors.FindIndex(e => e.AccountId == occurrence.AccountId));
                     badge.Text = ((char)('A' + globalIndex % 26)).ToString(); ((PlanBadge)badge).Variant=globalIndex%3;
                     previewEmails[row].Text = meta == null ? occurrence.AccountId : meta.Email;
                     previewEmails[row].Tag = previewEmails[row].Text;
                     previewTimes[row].Text = occurrence.When.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
                     PlanEvent outcome=recorded.Events==null?null:recorded.Events.LastOrDefault(delegate(PlanEvent item){return EventMatchesOccurrence(item,occurrence);});
-                    bool expired=outcome==null && !settings.DailyRepeat && now>occurrence.When.AddMinutes(2);
+                    bool expired=outcome==null && (settings.FiveHourRounds || !settings.DailyRepeat) && now>occurrence.When.AddMinutes(2);
                     previewStates[row].Text = expired?"已过期":outcome==null?(settings.Enabled ? "待发送" : "待启用"):
                         outcome.Status=="success"?"成功":IsAuthorizationFailure(outcome.Detail)?"需重登":outcome.Status=="sending"?"发送中":outcome.Status=="unknown"?"结果未知":outcome.Status=="skipped"?"已跳过":"失败";
                     previewStates[row].Tag=outcome==null?(expired?previewEmails[row].Text+"\r\n已过计划时间，不会自动补发。":"尚无本轮执行结果；同一天可另设不同时间的新一轮。"):previewEmails[row].Text+"\r\n"+previewStates[row].Text+"\r\n计划时间："+outcome.ScheduledAt+"\r\n完成时间："+outcome.FinishedAt+"\r\n"+ExplainExecutionError(outcome.Detail);
                     if(outcome!=null)previewEmails[row].Tag=previewEmails[row].Text+" · "+ExplainExecutionError(outcome.Detail);
+                    line.Tag = outcome != null && !string.IsNullOrWhiteSpace(outcome.Reply) ? outcome : null;
+                    if (line.Tag != null) previewStates[row].Text = "查看回复 ›";
                     line.Visible = true; row++;
                 }
                 for (int index = row; index < previewCards.Count; index++) previewCards[index].Visible = false;
                 previewEmpty.Visible = row == 0;
                 previewRows.ResumeLayout();
+            }
+
+            internal void DiagnosticCycleDialogs(MemoryPlanStorage memory, string theme)
+            {
+                using (var preview = ConfirmationDialog("请核对即将启用的计划（台湾时间）：\r\n\r\n2026-12-03 10:40    work.account@example.com\r\n发送：ciallo"))
+                {
+                    preview.Show(this); Application.DoEvents();
+                    var box = preview.Controls.OfType<PairedTextBox>().Single();
+                    foreach (string sample in new[] { "发送", "2026", "10:40", "work.account@example.com", "ciallo" })
+                    {
+                        box.Select(box.Text.IndexOf(sample,StringComparison.Ordinal),sample.Length);
+                        using (Font actual = box.SelectionFont)
+                            Assert(actual != null && actual.Bold && actual.Name == (sample == "发送" ? AppTypography.ChineseFamily : AppTypography.LatinFamily), "confirmation font " + sample);
+                    }
+                    box.Select(0,0);
+                    SaveUiShot(preview,"stagger-confirmation-" + theme + ".png");
+                }
+                DateTime tomorrow = Planner.Taiwan(DateTimeOffset.UtcNow).Date.AddDays(1);
+                DiagnosticSetDates(tomorrow, tomorrow.AddDays(1)); DiagnosticSetTimes(330,1350); DiagnosticSetInterval(0,1);
+                cycles.Checked = true; repeat.Checked = true; CaptureSettings();
+                settings.Events.Clear(); settings.RoundChanges.Clear();
+                settings.Enabled = true; memory.SaveConfiguration(settings);
+                DiagnosticNativeScroll(true);
+                RefreshSchedulePreview();
+                Assert(cycles.Text == "每 5 小时一轮" && nextRound.Text.Contains("05:30") && adjustRound.Enabled, "next cycle is visible");
+                BeginInvoke(new Action(delegate {
+                    var dialog = OwnedForms.Single();
+                    SaveUiShot(dialog,"stagger-cycle-adjust-" + theme + ".png");
+                    dialog.Controls.OfType<PlanTimeInput>().Single().Value = tomorrow.AddHours(6);
+                    dialog.Controls.OfType<Button>().Single().PerformClick();
+                }));
+                adjustRound.PerformClick();
+                Assert(nextRound.Text.Contains("06:00"), "move one round through UI");
+                var first = Planner.Build(settings, Planner.PreviewDay(settings,Planner.Taiwan(DateTimeOffset.UtcNow))).First();
+                memory.Value.Events.Add(new PlanEvent { Key=OccurrenceKey(first.AccountId,first.When), AccountId=first.AccountId,
+                    ScheduledAt=first.When.ToString("o"), Status="success", Reply="模拟回复第一行\r\n模拟回复第二行 Ciallo! 👋" });
+                DiagnosticPreviewPage(0);
+                Assert(replyHistory.Enabled && previewStates[0].Text.Contains("查看回复") && previewCards[0].Tag is PlanEvent && previewCards[0].Controls.Count == 4, "reply summary");
+                string emojiFace = ""; bool verified = false;
+                BeginInvoke(new Action(delegate {
+                    var dialog = OwnedForms.Single();
+                    int pixels;
+                    var editor = dialog.Controls.OfType<PairedTextBox>().Single();
+                    editor.FlushFormattingForDiagnostic();
+                    editor.Select(editor.Text.IndexOf("👋",StringComparison.Ordinal),2);
+                    using (Font actual = editor.SelectionFont) emojiFace = actual==null ? "" : actual.Name;
+                    editor.Select(0,0);
+                    editor.NativeInkBounds(out pixels);
+                    Assert(pixels > 50,"visible reply characters in " + theme);
+                    SaveUiShot(dialog,"stagger-cycle-reply-" + theme + ".png");
+                    verified = dialog.Controls.OfType<RichTextBox>().Single().Text.Replace("\r","").Contains("第一行\n模拟回复第二行");
+                    dialog.Close();
+                }));
+                typeof(Control).GetMethod("OnClick",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).Invoke(previewStates[0],new object[]{EventArgs.Empty});
+                Assert(verified && emojiFace == AppTypography.EmojiFamily,"complete reply and emoji font: " + emojiFace);
+                DiagnosticPreviewPage(1);
+                Assert(DiagnosticVisiblePreviewRows == 2,"five-account round does not mix with following round");
+                DiagnosticPreviewPage(0); SaveUiShot(this,"stagger-cycle-preview-" + theme + ".png");
             }
 
             internal int DiagnosticEditorCount { get { return editors.Count; } }
@@ -1269,7 +1520,7 @@ namespace CodexAccountDock
             private static PlanDateInput DatePicker() {return new PlanDateInput();}
             private static PlanTimeInput TimePicker() { return new PlanTimeInput(); }
             private static PlanNumberInput Number(int min, int max, int value) { return new PlanNumberInput { Minimum = min, Maximum = max, Value = value, TextAlign = HorizontalAlignment.Center }; }
-            private static CheckBox Check(string text) { return new PlanRepeatSwitch { ForeColor = Palette.Ink, Font = Kai(13, true) }; }
+            private static CheckBox Check(string text) { return new PlanRepeatSwitch { Text=text, ForeColor = Palette.Ink, Font = Kai(13, true) }; }
             internal static PairedTextBox Editor() {var editor=new PairedTextBox(18,true) { Multiline = true, WordWrap = true, BorderStyle = BorderStyle.None, BackColor = ThemeVisual.Current.PanelBottom, ForeColor = Color.White, ScrollBars = RichTextBoxScrollBars.None };editor.SizeChanged+=delegate{if(editor.Width<3||editor.Height<3)return;using(var path=GraphicsExtensions.CreateRoundedPath(editor.ClientRectangle,10)){var old=editor.Region;editor.Region=new Region(path);if(old!=null)old.Dispose();}};return editor; }
             private static Button ActionButton(string text, int width) {return new PlanGlassButton {Text=text,Size=new Size(width,38),Font=Kai(15,true)};}
             private static Font Kai(float size, bool bold) { return new Font("楷体", Math.Max(16,size+2), bold ? FontStyle.Bold : FontStyle.Bold, GraphicsUnit.Pixel); }
@@ -1533,24 +1784,24 @@ namespace CodexAccountDock
                 this.meta = meta;
                 this.preview = preview;
                 messageText = saved == null ? "" : saved.Message ?? "";
-                Height = 42; Margin = new Padding(0, 0, 5, 4); Padding = Padding.Empty;
+                Height = 42; Margin = new Padding(0, 0, 5, 6); Padding = Padding.Empty;
                 string display=(meta.Email??"未命名账号").Split('@')[0];
                 selected = new PlanAccountCheck { Checked = saved != null && saved.Selected, Text = display, Badge=((char)('A'+index%26)).ToString(),Variant=index };
-                selected.SetBounds(5,3,Width-48,36); selected.Anchor = AnchorStyles.Left | AnchorStyles.Top | AnchorStyles.Right;
+                selected.SetBounds(12,6,Width-74,30); selected.Anchor = AnchorStyles.Left | AnchorStyles.Top | AnchorStyles.Right;
                 badge=selected;
                 authorizeButton = new PlanGlassButton {Text="授权",Font=new Font("楷体",16,FontStyle.Bold,GraphicsUnit.Pixel),Radius=9};
-                authorizeButton.SetBounds(Width-43,7,38,29); authorizeButton.Anchor=AnchorStyles.Top|AnchorStyles.Right;authorizeButton.Click+=delegate{authorize(meta);};
+                authorizeButton.SetBounds(Width-57,6,44,30); authorizeButton.Anchor=AnchorStyles.Top|AnchorStyles.Right;authorizeButton.Click+=delegate{authorize(meta);};
                 selected.CheckedChanged += delegate { if (changed != null) changed(); };
                 Controls.AddRange(new Control[] { selected, authorizeButton });authorizeButton.BringToFront();Alpha=75;
                 tip.SetToolTip(selected, meta.Email); tip.SetToolTip(badge, meta.Email);
                 RefreshAuth();
             }
             internal PlanAccount Value() { return new PlanAccount { Id = meta.Id, Selected = selected.Checked, Message = MessageText }; }
-            internal void RefreshAuth()
+            internal void RefreshAuth(IEnumerable<PlanEvent> events = null)
             {
                 if (preview) { authorizeButton.Text = "授权"; tip.SetToolTip(authorizeButton, "预览模式不读取真实授权"); return; }
-                bool revoked = AuthVault.NeedsReauthorization(meta);
-                bool ready = !revoked && AuthVault.IsReady(meta);
+                bool revoked = AuthVault.NeedsReauthorization(meta, events);
+                bool ready = !revoked && AuthVault.IsReady(meta, events);
                 authorizeButton.Text = revoked ? "重登" : ready ? "✓" : "授权";
                 authorizeButton.ForeColor = revoked ? Palette.Accents[3] : ready ? Palette.Accents[2] : Palette.Ink;
                 tip.SetToolTip(authorizeButton, revoked ? "官方已拒绝这份独立授权；点击重新登录对应账号。历史失败不会自动补发。" : ready ? "本地独立授权已保存；最终有效性以官方执行结果为准，点击可重新授权" : "单独授权，不借用当前桌面账号");
@@ -1683,7 +1934,7 @@ namespace CodexAccountDock
                         lifetime.Token.ThrowIfCancellationRequested();
                         now = Planner.Taiwan(clock.Now);
                         string key = OccurrenceKey(occurrence.AccountId, occurrence.When);
-                        if (now < occurrence.When) continue;
+                        if (now < occurrence.When || plan.Events.Any(e => EventMatchesOccurrence(e, occurrence))) continue;
                         PlanEvent record = new PlanEvent { Key = key, AccountId = occurrence.AccountId, ScheduledAt = occurrence.When.ToString("o", CultureInfo.InvariantCulture), FinishedAt = now.ToString("o", CultureInfo.InvariantCulture) };
                         if (now > occurrence.When.AddMinutes(2))
                         {
@@ -1716,12 +1967,13 @@ namespace CodexAccountDock
                             {
                                 saved.Status = record.Status;
                                 saved.Detail = record.Detail;
+                                saved.Reply = result.Success ? result.Reply : null;
                                 saved.FinishedAt = record.FinishedAt;
                             }
                             return latest;
                         });
                     }
-                    storage.Update(delegate(PlanSettings latest) { Prune(latest, Planner.Taiwan(clock.Now)); return latest; });
+
                 }
                 finally { serial.Release(); }
             }
@@ -1743,6 +1995,7 @@ namespace CodexAccountDock
                         });
                         if (!stillScheduled) return latest;
                     }
+                    Prune(latest, current);
                     latest.Events.Add(record);
                     claimed = true;
                     return latest;
@@ -1811,6 +2064,7 @@ namespace CodexAccountDock
             internal static List<PlanOccurrence> Build(PlanSettings plan, DateTimeOffset nowTaiwan)
             {
                 List<PlanOccurrence> result = new List<PlanOccurrence>();
+                if (plan.FiveHourRounds) return BuildCycles(plan, nowTaiwan);
                 DateTime date,cutoffDate;
                 string dateText = plan.DailyRepeat ? nowTaiwan.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : plan.PlanDate;
                 if (!DateTime.TryParseExact(dateText, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out date)) return result;
@@ -1824,9 +2078,79 @@ namespace CodexAccountDock
                     DateTimeOffset when=startAt.AddMinutes(index*plan.IntervalMinutes);index++;
                     if(when>cutoffAt)continue;
                     string message = plan.UniformMessage ? plan.CommonMessage : account.Message;
-                    result.Add(new PlanOccurrence { AccountId = account.Id, Message = message ?? "", When = when });
+                    result.Add(new PlanOccurrence { AccountId = account.Id, Message = message ?? "", Slot = startAt, RoundStart = startAt, When = when });
                 }
                 return result;
+            }
+            private const int CycleMinutes = 300;
+            private static bool Day(string text, out DateTime date)
+            {
+                return DateTime.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out date);
+            }
+            private static string SlotKey(DateTimeOffset slot)
+            {
+                return slot.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+            }
+            private static List<PlanOccurrence> BuildCycles(PlanSettings plan, DateTimeOffset day)
+            {
+                var result = new List<PlanOccurrence>();
+                DateTime first, last;
+                if (!Day(plan.PlanDate, out first) || !Day(plan.CutoffDate, out last) || last < first) return result;
+                DateTime date = plan.DailyRepeat ? Taiwan(day).Date : first;
+                if (date < first || date > last) return result;
+                var accounts = plan.Accounts.Where(a => a.Selected).ToList();
+                int span = (accounts.Count - 1) * plan.IntervalMinutes;
+                if (accounts.Count == 0 || span >= CycleMinutes || plan.IntervalMinutes < 1) return result;
+                DateTimeOffset midnight = new DateTimeOffset(date, TimeSpan.FromHours(8));
+                DateTimeOffset enabledAt;
+                DateTimeOffset.TryParse(plan.CycleEnabledAt, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out enabledAt);
+                for (int minute = plan.StartMinutes; minute + span <= plan.CutoffMinutes; minute += CycleMinutes)
+                {
+                    DateTimeOffset slot = midnight.AddMinutes(minute);
+                    int moved;
+                    int actual = (plan.RoundChanges != null && plan.RoundChanges.TryGetValue(SlotKey(slot), out moved)) ? moved : minute;
+                    DateTimeOffset start = midnight.AddMinutes(actual);
+                    if (start < enabledAt || actual < plan.StartMinutes || actual + span > plan.CutoffMinutes) continue;
+                    for (int i = 0; i < accounts.Count; i++)
+                    {
+                        PlanAccount a = accounts[i];
+                        result.Add(new PlanOccurrence { Slot = slot, RoundStart = start, When = start.AddMinutes(i * plan.IntervalMinutes),
+                            AccountId = a.Id, Message = plan.UniformMessage ? plan.CommonMessage : a.Message });
+                    }
+                }
+                return result;
+            }
+            internal static DateTimeOffset PreviewDay(PlanSettings plan, DateTimeOffset now)
+            {
+                DateTime first;
+                if (plan.FiveHourRounds && Day(plan.PlanDate, out first) && now.Date < first)
+                    return new DateTimeOffset(first, TimeSpan.FromHours(8));
+                return now;
+            }
+            internal static PlanOccurrence NextRound(PlanSettings plan, DateTimeOffset now)
+            {
+                DateTimeOffset day = PreviewDay(plan, now);
+                var next = Build(plan, day).FirstOrDefault(x => x.RoundStart > now);
+                if (next == null && plan.DailyRepeat && day.Date < DateTime.MaxValue.Date)
+                    next = Build(plan, day.AddDays(1)).FirstOrDefault(x => x.RoundStart > now);
+                return next;
+            }
+            internal static string MoveRound(PlanSettings plan, DateTimeOffset slot, int minute, DateTimeOffset now)
+            {
+                var next = NextRound(plan, now);
+                if (!plan.Enabled || !plan.FiveHourRounds || next == null || next.Slot != slot)
+                    return "下一轮已变化，请重新选择。";
+                var rounds = Build(plan, slot).GroupBy(x => x.Slot).ToList();
+                var target = rounds.First(g => g.Key == slot);
+                DateTimeOffset start = new DateTimeOffset(slot.Date, slot.Offset).AddMinutes(minute);
+                DateTimeOffset end = start + (target.Last().When - target.First().When);
+                if (start <= now || minute < plan.StartMinutes || end > new DateTimeOffset(slot.Date, slot.Offset).AddMinutes(plan.CutoffMinutes))
+                    return "请选择当天发送时段内的未来时间，并为所有账号留出间隔。";
+                if (rounds.Any(g => (g.Key < slot && g.Last().When >= start) || (g.Key > slot && g.First().When <= end)))
+                    return "这一时间会与前后轮次重叠，请选择其他时间。";
+                if (plan.RoundChanges == null) plan.RoundChanges = new Dictionary<string, int>();
+                plan.RoundChanges[SlotKey(slot)] = minute;
+                return "";
             }
             internal static string Validate(PlanSettings plan)
             {
@@ -1841,6 +2165,16 @@ namespace CodexAccountDock
                 if (!plan.UniformMessage && selected.Any(delegate(PlanAccount a) { return string.IsNullOrWhiteSpace(a.Message); })) return "每个已选账号都需要填写发送内容。";
                 DateTimeOffset now=Taiwan(nowUtc);
                 DateTime startDay,cutoffDay;
+                if (plan.FiveHourRounds)
+                {
+                    if (!Day(plan.PlanDate, out startDay) || !Day(plan.CutoffDate, out cutoffDay) || cutoffDay < startDay)
+                        return "请核对计划的开始和停止日期。";
+                    int span = (selected.Count - 1) * plan.IntervalMinutes;
+                    if (span >= CycleMinutes || plan.StartMinutes + span > plan.CutoffMinutes)
+                        return "请缩短账号间隔或延长每天的发送时段，确保每一轮都能完整执行。";
+                    if (NextRound(plan, now) == null) return "当前安排没有未来轮次，请调整日期或时间。";
+                    return "";
+                }
                 if(plan.DailyRepeat)
                 {
                     if(plan.StartMinutes>plan.CutoffMinutes)return "开始时间不能晚于结束时间。";
@@ -1915,7 +2249,12 @@ namespace CodexAccountDock
                             }
                         }
                         AuthVault.CaptureAuthorizedHome(home, account);
-                        return SendResult.Ok("发送成功");
+                        string path = Path.Combine(work, "reply.txt");
+                        string reply = null;
+                        try { if (File.Exists(path)) reply = File.ReadAllText(path, Encoding.UTF8).Trim(); }
+                        catch (IOException) { }
+                        catch (UnauthorizedAccessException) { }
+                        return SendResult.Ok("发送成功", reply);
                     }
                     catch (OperationCanceledException) { throw; }
                     catch (Exception ex) { return requestStarted ? SendResult.Uncertain(SafeError(ex)+" 发送结果未知，未自动重试。") : SendResult.Fail(SafeError(ex)); }
@@ -2013,7 +2352,7 @@ namespace CodexAccountDock
             }
             internal static string BuildExecArguments()
             {
-                StringBuilder value = new StringBuilder("exec - --ephemeral --ignore-user-config --ignore-rules --strict-config --skip-git-repo-check --sandbox read-only --color never");
+                StringBuilder value = new StringBuilder("exec - --ephemeral --ignore-user-config --ignore-rules --strict-config --skip-git-repo-check --sandbox read-only --color never --output-last-message reply.txt");
                 foreach (string feature in DisabledFeatures) value.Append(" --disable ").Append(feature);
                 value.Append(" -c cli_auth_credentials_store=file -c shell_environment_policy.inherit=none -c web_search=disabled -c approval_policy=never");
                 return value.ToString();
@@ -2037,7 +2376,7 @@ namespace CodexAccountDock
                             }
                             Task.WaitAll(new Task[] { stdout, stderr }, 2000);
                             string help = (stdout.IsCompleted ? stdout.Result : "") + (stderr.IsCompleted ? stderr.Result : "");
-                            string[] required = { "--ephemeral", "--ignore-user-config", "--ignore-rules", "--skip-git-repo-check", "--sandbox", "--color", "--disable", "--strict-config" };
+                            string[] required = { "--ephemeral", "--ignore-user-config", "--ignore-rules", "--skip-git-repo-check", "--sandbox", "--color", "--disable", "--strict-config", "--output-last-message" };
                             if (process.ExitCode != 0 || required.Any(delegate(string flag) { return help.IndexOf(flag, StringComparison.Ordinal) < 0; }))
                                 return capabilityResult = "当前 Codex CLI 版本不支持所需的隔离参数，为了不影响电脑和桌面账号，计划未启用。";
                         }
@@ -2139,16 +2478,16 @@ namespace CodexAccountDock
             private static string Root { get { return Path.Combine(PortablePaths.Data, "stagger-auth"); } }
             private static string RuntimeRoot { get { return Path.Combine(PortablePaths.Data, "stagger-runtime"); } }
             private static string FileFor(string id) { return Path.Combine(Root, SafeName(id) + ".bin"); }
-            internal static bool IsReady(AccountMeta account)
+            internal static bool IsReady(AccountMeta account, IEnumerable<PlanEvent> events = null)
             {
                 byte[] raw = null;
-                try { if (NeedsReauthorization(account)) return false; raw = Load(account); return AuthCodec.Parse(raw).StableId == account.Id; }
+                try { if (NeedsReauthorization(account, events)) return false; raw = Load(account); return AuthCodec.Parse(raw).StableId == account.Id; }
                 catch { return false; }
                 finally { if (raw != null) Array.Clear(raw, 0, raw.Length); }
             }
-            internal static bool NeedsReauthorization(AccountMeta account)
+            internal static bool NeedsReauthorization(AccountMeta account, IEnumerable<PlanEvent> events = null)
             {
-                try { return AuthorizationRejected(PlanStorage.Load().Events, account.Id, File.GetLastWriteTimeUtc(FileFor(account.Id))); }
+                try { return AuthorizationRejected(events ?? PlanStorage.Load().Events, account.Id, File.GetLastWriteTimeUtc(FileFor(account.Id))); }
                 catch { return false; }
             }
             internal static string CreatePlainHome()
@@ -2281,7 +2620,7 @@ namespace CodexAccountDock
             {
                 cancellation.ThrowIfCancellationRequested();
                 Count++;
-                return Task.FromResult(SendResult.Ok("fake"));
+                return Task.FromResult(SendResult.Ok("fake","离线回复"));
             }
         }
         private sealed class ControlledSender : IPlanSender
@@ -2313,14 +2652,17 @@ namespace CodexAccountDock
                 throw new InvalidOperationException("synthetic sender failure");
             }
         }
-        private sealed class SendResult { internal bool Success; internal bool Unknown; internal string Detail; internal static SendResult Ok(string detail) { return new SendResult { Success = true, Detail = detail }; } internal static SendResult Fail(string detail) { return new SendResult { Detail = detail }; } internal static SendResult Uncertain(string detail) { return new SendResult { Unknown = true, Detail = detail }; } }
-        private sealed class PlanOccurrence { internal string AccountId; internal string Message; internal DateTimeOffset When; }
+        private sealed class SendResult { internal bool Success; internal bool Unknown; internal string Detail; internal string Reply; internal static SendResult Ok(string detail, string reply = null) { return new SendResult { Success = true, Detail = detail, Reply = reply }; } internal static SendResult Fail(string detail) { return new SendResult { Detail = detail }; } internal static SendResult Uncertain(string detail) { return new SendResult { Unknown = true, Detail = detail }; } }
+        private sealed class PlanOccurrence { internal string AccountId; internal string Message; internal DateTimeOffset When; internal DateTimeOffset Slot; internal DateTimeOffset RoundStart; }
 
         private sealed class PlanSettings
         {
             public int Version = 1;
             public bool Enabled;
             public bool DailyRepeat;
+            public bool FiveHourRounds;
+            public string CycleEnabledAt = "";
+            public Dictionary<string, int> RoundChanges = new Dictionary<string, int>();
             public bool UniformMessage = true;
             public string PlanDate = "";
             public string CutoffDate = "";
@@ -2333,7 +2675,7 @@ namespace CodexAccountDock
             internal static PlanSettings Default() { return new PlanSettings(); }
         }
         private sealed class PlanAccount { public string Id = ""; public bool Selected; public string Message = ""; }
-        private sealed class PlanEvent { public string Key = ""; public string AccountId = ""; public string ScheduledAt = ""; public string FinishedAt = ""; public string Status = ""; public string Detail = ""; }
+        private sealed class PlanEvent { public string Key = ""; public string AccountId = ""; public string ScheduledAt = ""; public string FinishedAt = ""; public string Status = ""; public string Detail = ""; public string Reply; }
 
         private interface IPlanStorage
         {
@@ -2381,7 +2723,7 @@ namespace CodexAccountDock
                         byte[] plain = ProtectedData.Unprotect(File.ReadAllBytes(PathName), Entropy, DataProtectionScope.CurrentUser);
                         try
                         {
-                            PlanSettings value = new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<PlanSettings>(Encoding.UTF8.GetString(plain)) ?? PlanSettings.Default();
+                            PlanSettings value = new System.Web.Script.Serialization.JavaScriptSerializer { MaxJsonLength = int.MaxValue }.Deserialize<PlanSettings>(Encoding.UTF8.GetString(plain)) ?? PlanSettings.Default();
                             if (value.Accounts == null) value.Accounts = new List<PlanAccount>();
                             if (value.Events == null) value.Events = new List<PlanEvent>();
                             return value;
@@ -2403,7 +2745,7 @@ namespace CodexAccountDock
                 lock (Sync)
                 {
                     PlanSettings current = Load();
-                    var serializer=new System.Web.Script.Serialization.JavaScriptSerializer();
+                    var serializer=new System.Web.Script.Serialization.JavaScriptSerializer { MaxJsonLength = int.MaxValue };
                     string before=serializer.Serialize(current);
                     PlanSettings next = change(current) ?? current;
                     if(!string.Equals(before,serializer.Serialize(next),StringComparison.Ordinal))SaveUnlocked(next);
@@ -2421,7 +2763,7 @@ namespace CodexAccountDock
             private static void SaveUnlocked(PlanSettings value)
             {
                 PortablePaths.Ensure();
-                byte[] plain = Encoding.UTF8.GetBytes(new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(value));
+                byte[] plain = Encoding.UTF8.GetBytes(new System.Web.Script.Serialization.JavaScriptSerializer { MaxJsonLength = int.MaxValue }.Serialize(value));
                 byte[] encrypted = ProtectedData.Protect(plain, Entropy, DataProtectionScope.CurrentUser);
                 Array.Clear(plain, 0, plain.Length);
                 string temp = PathName + ".tmp"; File.WriteAllBytes(temp, encrypted);
