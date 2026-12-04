@@ -558,12 +558,12 @@ namespace CodexAccountDock
                 CutoffDate="2026-12-04", StartMinutes=330, CutoffMinutes=1350, IntervalMinutes=1, CommonMessage="test" };
             foreach (string id in new[] { "a","b","c" }) plan.Accounts.Add(new PlanAccount { Id=id, Selected=true });
             var rounds = Planner.Build(plan,start);
-            Assert(rounds.Count == 12 && rounds[11].When == start.AddHours(15).AddMinutes(2), "fixed rounds include every account");
+            Assert(rounds.Count == 12 && rounds[11].When == start.AddMinutes(917), "fixed rounds include every account");
             var now = start.AddMinutes(4);
-            Assert(Planner.NextRound(plan, now).When == start.AddHours(5), "next round at 10:30");
+            Assert(Planner.NextRound(plan, now).When == start.AddMinutes(305), "next round at 10:35");
             Assert(Planner.NextRound(plan,start.AddDays(-3)).When == start, "future start date");
-            Assert(Planner.MoveRound(plan,start.AddHours(5),930,now).Length > 0, "reject overlap");
-            Assert(Planner.MoveRound(plan,start.AddHours(5),660,now) == "", "move only the next round");
+            Assert(Planner.MoveRound(plan,start.AddMinutes(305),940,now).Length > 0, "reject overlap");
+            Assert(Planner.MoveRound(plan,start.AddMinutes(305),660,now) == "", "move only the next round");
             rounds = Planner.Build(plan,start);
             Assert(rounds[3].When.Hour == 11 && rounds[5].When.Minute == 2 && rounds[6].When.Hour == 15, "later anchors preserved");
             Assert(Planner.NextRound(plan,start.AddHours(17)).When == start.AddDays(1), "daily anchor resets");
@@ -582,7 +582,7 @@ namespace CodexAccountDock
             plan.CutoffMinutes=1231;
             Assert(Planner.Build(plan,start).Count == 9, "partial final round omitted");
             plan.CycleEnabledAt=start.AddHours(6).ToString("o");
-            Assert(Planner.Build(plan,start).First().When.Hour==15, "no catch-up upon activation");
+            Assert(Planner.Build(plan,start).Any(o=>o.When.Hour==15) && !Planner.Build(plan,start).Any(o=>o.When.Hour==5), "retain recorded round but exclude unstarted past rounds");
         }
 
         private static bool SameOccurrenceTime(string recorded,DateTimeOffset scheduled)
@@ -683,7 +683,7 @@ namespace CodexAccountDock
             private readonly PlanTimeInput cutoff = TimePicker();
             private readonly PlanNumberInput intervalHours = Number(0, 12, 1);
             private readonly PlanNumberInput intervalMinutes = Number(0, 59, 40);
-            private readonly CheckBox cycles = Check("每 5 小时一轮");
+            private readonly CheckBox cycles = Check("每5小时5分一轮");
             private readonly Label nextRound = KaiLabel("", 14, true);
             private readonly Button adjustRound = ActionButton("调整下一轮", 122);
             private readonly Button replyHistory = ActionButton("回复记录", 94);
@@ -1102,7 +1102,7 @@ namespace CodexAccountDock
                 var next = Planner.NextRound(settings, confirmTime);
                 var previewDay = settings.FiveHourRounds && next != null ? next.RoundStart : confirmTime;
                 if (settings.FiveHourRounds)
-                    preview.AppendLine("每 5 小时一轮 · " + (settings.DailyRepeat ? "每天重复至 " + settings.CutoffDate : "仅开始日期当天") + "，以下为该日待执行安排。");
+                    preview.AppendLine("每5小时5分一轮 · " + (settings.DailyRepeat ? "每天重复至 " + settings.CutoffDate : "仅开始日期当天") + "，以下为该日待执行安排。");
                 var upcoming = Planner.Build(settings, previewDay).Where(x => !settings.FiveHourRounds || x.RoundStart > confirmTime).ToList();
                 if (settings.FiveHourRounds)
                     preview.AppendLine(string.Join("、", upcoming.Select(x => x.RoundStart.ToString("HH:mm")).Distinct().ToArray()));
@@ -1369,7 +1369,7 @@ namespace CodexAccountDock
                 settings.Enabled = true; memory.SaveConfiguration(settings);
                 DiagnosticNativeScroll(true);
                 RefreshSchedulePreview();
-                Assert(cycles.Text == "每 5 小时一轮" && nextRound.Text.Contains("05:30") && adjustRound.Enabled, "next cycle is visible");
+                Assert(cycles.Text == "每5小时5分一轮" && nextRound.Text.Contains("05:30") && adjustRound.Enabled, "next cycle is visible");
                 BeginInvoke(new Action(delegate {
                     var dialog = OwnedForms.Single();
                     SaveUiShot(dialog,"stagger-cycle-adjust-" + theme + ".png");
@@ -2082,7 +2082,7 @@ namespace CodexAccountDock
                 }
                 return result;
             }
-            private const int CycleMinutes = 300;
+            private const int CycleMinutes = 305;
             private static bool Day(string text, out DateTime date)
             {
                 return DateTime.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out date);
@@ -2108,9 +2108,31 @@ namespace CodexAccountDock
                 {
                     DateTimeOffset slot = midnight.AddMinutes(minute);
                     int moved;
-                    int actual = (plan.RoundChanges != null && plan.RoundChanges.TryGetValue(SlotKey(slot), out moved)) ? moved : minute;
+                    int actual = minute;
+                    int roundIndex = (minute - plan.StartMinutes) / CycleMinutes;
+                    int legacyMinute = plan.StartMinutes + roundIndex * 300;
+                    if (plan.RoundChanges != null && plan.RoundChanges.TryGetValue(SlotKey(slot), out moved))
+                        actual = moved;
+                    else if (plan.RoundChanges != null && plan.RoundChanges.TryGetValue(SlotKey(midnight.AddMinutes(legacyMinute)), out moved))
+                        actual = moved;
+                    else if (roundIndex > 0 && plan.Events != null)
+                    {
+                        // Finish a round already started under the old cadence at its original times.
+                        for (int i = 0; i < accounts.Count; i++)
+                        {
+                            string oldKey = OccurrenceKey(accounts[i].Id, midnight.AddMinutes(legacyMinute + i * plan.IntervalMinutes));
+                            if (plan.Events.Any(e => e.Key == oldKey)) { actual = legacyMinute; break; }
+                        }
+                    }
                     DateTimeOffset start = midnight.AddMinutes(actual);
-                    if (start < enabledAt || actual < plan.StartMinutes || actual + span > plan.CutoffMinutes) continue;
+                    if (actual < plan.StartMinutes || actual + span > plan.CutoffMinutes) continue;
+                    if (start < enabledAt)
+                    {
+                        bool hasRecordedSend = accounts.Select((account, index) =>
+                            OccurrenceKey(account.Id, start.AddMinutes(index * plan.IntervalMinutes)))
+                            .Any(key => plan.Events != null && plan.Events.Any(e => e.Key == key && e.Status == "success"));
+                        if (!hasRecordedSend) continue;
+                    }
                     for (int i = 0; i < accounts.Count; i++)
                     {
                         PlanAccount a = accounts[i];
